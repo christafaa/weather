@@ -201,6 +201,7 @@ const REFRESH_MINUTES = 10;
 const RADAR_ZOOM = 6.4;
 const RADAR_OPACITY = 0.82;
 const SCALE = [0, 100, 20], SCALE_C = [-20, 40, 10]; // bottom, top and step of every temperature chart, in °F and °C
+const HEAT = [[0, '#2b4fc4'], [20, '#2a7bd6'], [35, '#1f9fc9'], [50, '#23a583'], [62, '#86aa3c'], [72, '#e2a21a'], [85, '#ea6c22'], [100, '#c01f2d']]; // the line's color at each temperature, in °F
 
 /* ---------- small helpers ---------- */
 const $ = id => document.getElementById(id);
@@ -403,7 +404,13 @@ function pictureOf(hs) { // one icon for a few hours: the wettest weather in the
 }
 const DAY_PICTURE = { Sunny: 'clear', 'Partly sunny': 'part', Cloudy: 'over', Fog: 'fog', Thunderstorms: 'storm', 'Freezing rain': 'ice', 'Maybe ice': 'ice', 'Rain and snow': 'ice', Snow: 'snow', 'Light snow': 'snow', 'Maybe snow': 'snow', Drizzle: 'drizzle', 'Maybe rain': 'drizzle' };
 
-/* ---------- the temperature chart: a red line over plain day and night ---------- */
+/* ---------- the temperature chart: a line colored by temperature, over plain day and night ---------- */
+function heat(f) { // the color of one temperature
+  const k = HEAT.findIndex(([t]) => f <= t); if (k < 1) return (k ? HEAT.at(-1) : HEAT[0])[1];
+  const [[t0, a], [t1, b]] = [HEAT[k - 1], HEAT[k]], rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), to = rgb(b);
+  return `rgb(${rgb(a).map((v, i) => Math.round(v + (to[i] - v) * (f - t0) / (t1 - t0)))})`;
+}
+let charts = 0;
 const seeded = n => () => (n = (n * 16807) % 2147483647) / 2147483647;
 function marks(h, x, w, y0, y1, rnd, { size = 12, most = 9, alpha = .62 } = {}) { // rain slants with the wind, as seen facing north
   const slant = -Math.sin(h.dir * Math.PI / 180) * Math.min(h.gust / 55, 1) * .9; let d = '';
@@ -448,21 +455,23 @@ function landscape(box, hs, label, readEl) {
     s += `<path d="M${X(0)} ${H}V9" stroke="#fff" stroke-width="4.6"/><path d="M${X(0)} ${H}V10" stroke="#17242a" stroke-width="2.2"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#17242a" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
   }
   s += `<g class="rod" fill="none"><path d="M0 0V${H}" stroke="#17242a" stroke-opacity=".6" stroke-width="4"/><path d="M0 0V${H}" stroke="#fff" stroke-width="2"/></g>`;
-  s += `<g fill="none"><path d="${line}" stroke="#fff" stroke-width="7"/><path d="${line}" style="stroke:var(--red)" stroke-width="3.6"/></g>`; // white edge, so red shows on any sky
+  const hue = 'heat' + ++charts, stops = HEAT.map(([t, c]) => `<stop offset="${(t - HEAT[0][0]) / (HEAT.at(-1)[0] - HEAT[0][0])}" stop-color="${c}"/>`).join('');
+  s += `<linearGradient id="${hue}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${yOf(unit(HEAT[0][0]))}" y2="${yOf(unit(HEAT.at(-1)[0]))}">${stops}</linearGradient>`; // pinned to the scale, so a color always means the same temperature
+  s += `<g fill="none"><path d="${line}" stroke="#fff" stroke-width="7.4"/><path d="${line}" stroke="url(#${hue})" stroke-width="4"/></g>`; // white edge, so every color shows by day and by night
   const wide = Math.max(...hs.map(h => deg(h.temp).length)) > 3 ? 42 : 38, step = [1, 2, 3, 4].find(q => q * w >= wide) || 6, cells = [];
   for (let i = 0; i < n && mid(i) < W - 14; i += step) { const g = hs.slice(i, i + step), c = Math.max(...g.map(h => h.chance)); cells.push(`<div>${icon(pictureOf(g), !sunUp(hs[i].ms))}<small>${clock(hs[i].ms)}</small><b>${deg(hs[i].temp)}</b><em>${c >= 10 ? Math.round(c) + '%' : ''}</em></div>`); }
   const land = make('div', { className: 'land', tabIndex: 0 });
-  land.innerHTML = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><svg width="${W}" height="${H}">${s}</svg><g class="axis">${axis}</g><g class="dot"><circle r="7" style="fill:var(--red)" stroke="#fff" stroke-width="3"/><g class="tag"><rect y="-12" height="24" rx="4" fill="#fff" stroke="#17242a" stroke-opacity=".6"/><text y="5.6" text-anchor="middle" fill="#17242a" font-size="16" font-weight="700"></text></g></g></svg><div class="hrs" style="grid-template-columns:repeat(${cells.length},${(step * w).toFixed(2)}px);left:${(-(step - 1) / 2 * w).toFixed(2)}px" aria-hidden="true">${cells.join('')}</div>`;
+  land.innerHTML = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><svg width="${W}" height="${H}">${s}</svg><g class="axis">${axis}</g><g class="dot"><circle r="7" stroke="#fff" stroke-width="3"/><g class="tag"><rect y="-12" height="24" rx="4" fill="#fff" stroke="#17242a" stroke-opacity=".6"/><text y="5.6" text-anchor="middle" fill="#17242a" font-size="16" font-weight="700"></text></g></g></svg><div class="hrs" style="grid-template-columns:repeat(${cells.length},${(step * w).toFixed(2)}px);left:${(-(step - 1) / 2 * w).toFixed(2)}px" aria-hidden="true">${cells.join('')}</div>`;
 
-  /* the red dot rests on the current hour, and follows a finger, a mouse or the arrow keys */
-  const nowI = hs.findIndex(h => h.ms <= nowMs() && nowMs() < h.ms + HOUR), [dot, plate, num] = ['.dot', '.tag rect', '.tag text'].map(q => land.querySelector(q)), still = readEl.textContent;
+  /* the dot rests on the current hour, and follows a finger, a mouse or the arrow keys */
+  const nowI = hs.findIndex(h => h.ms <= nowMs() && nowMs() < h.ms + HOUR), [dot, ball, plate, num] = ['.dot', '.dot circle', '.tag rect', '.tag text'].map(q => land.querySelector(q)), still = readEl.textContent;
   const when = i => i === nowI ? 'Now' : `${dayTag(hs[i].ms) ? weekday(hs[i].ms) + ' ' : ''}${clock(hs[i].ms)}`;
   const words = h => `${deg(h.temp)}, feels like ${deg(h.feels)}. ` + (h.amt >= .005 ? `${CODE[h.code] || 'Rain'}, ${h.snow > .01 ? snowDepth(h.snow) : depth(h.amt)}, ${Math.round(h.chance)}% chance.` : `${CODE[h.code] || ''}${h.chance >= 10 ? `, ${Math.round(h.chance)}% chance of rain` : ''}.`) + ` Wind ${compass(h.dir)} ${speed(h.wind)}, gusts ${Math.round(app.metric ? h.gust * 1.609 : h.gust)}.`;
   const say = i => readEl.replaceChildren(make('b', { textContent: when(i) }), ' ' + words(hs[i]));
   let at = 0, moved = false, from = null;
   const put = i => {
     at = i; const x = mid(i), text = deg(hs[i].temp), tw = text.length * 9 + 11;
-    num.textContent = text; plate.setAttribute('width', tw); plate.setAttribute('x', -tw / 2);
+    num.textContent = text; ball.setAttribute('fill', heat(hs[i].temp)); plate.setAttribute('width', tw); plate.setAttribute('x', -tw / 2);
     for (const [name, v] of [['--x', x], ['--y', yOf(temps[i])], ['--dx', clamp(x, tw / 2 + 1, W - tw / 2 - 5) - x]]) land.style.setProperty(name, v.toFixed(1) + 'px');
     land.setAttribute('aria-valuenow', i); land.setAttribute('aria-valuetext', `${when(i)}: ${words(hs[i])}`);
   };
