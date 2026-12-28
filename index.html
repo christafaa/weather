@@ -83,7 +83,10 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 .when{position:absolute;left:12px;top:12px;z-index:3;pointer-events:none;background:var(--ground);border-radius:4px;padding:8px 12px 6px;line-height:1.2}
 .when b{display:block;font-size:24px}.when span{font-size:14px;color:var(--soft)}
 .when.fc{background:var(--ink);color:var(--ground)}.when.fc span{color:inherit}
-.key{position:absolute;left:12px;bottom:12px;z-index:3;pointer-events:none;background:var(--ground);border-radius:4px;padding:7px 10px 5px;font-size:13px;line-height:1.2;display:flex;gap:8px;align-items:center}
+.key{position:absolute;left:12px;bottom:12px;z-index:3;pointer-events:none;background:var(--ground);border-radius:4px;padding:7px 10px 5px;font-size:13px;line-height:1.2;display:grid;grid-template-columns:auto auto;gap:5px 10px;align-items:center}
+.key span{display:flex;gap:8px;align-items:center}.key b{font-weight:400;color:var(--soft)}.key u{justify-self:end;width:14px;height:14px;border-radius:2px;background:light-dark(#d5d6d3,#364047)}
+.key[data-side=in]>:nth-child(n+3),.key:not([data-side=both]) b,.key[data-side=out]>:nth-child(2){display:none}.key[data-side=in],.key[data-side=out]{grid-template-columns:auto}.key[data-side=out]{grid-template-columns:auto 1fr}.key[data-side=out] .far{grid-column:1/-1}
+.key .far i{background:linear-gradient(90deg,#8de,#00a3e0 17%,#07a 32%,#004768 49%,#fe0 50%,#fa0 62%,#f40 75%,#c10000 88%,#5d0000)}
 .key i{width:92px;height:8px;background:linear-gradient(90deg,#5a72b5,#5fb8d8 18%,#3fd98a 30%,#12c81e 42%,#0a7d10 55%,#ffd900 66%,#ff9d00 77%,#f00000 88%,#a80000)}
 .ctl{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:0 14px;align-items:center;padding:12px var(--r) 10px var(--l)}
 #play{width:48px;height:48px;border-radius:50%;background:var(--ink);color:var(--ground);display:grid;place-items:center}
@@ -92,7 +95,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 #time::-webkit-slider-runnable-track{height:8px;background:var(--track)}#time::-moz-range-track{height:8px;background:var(--track)}
 #time::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-9px;border-radius:50%;background:var(--ink);border:4px solid var(--ground);box-shadow:0 0 0 2px var(--ink)}
 #time::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--ink);border:4px solid var(--ground);box-shadow:0 0 0 2px var(--ink)}
-.ends{position:relative;height:18px;font-size:13px;line-height:18px;color:var(--soft)}
+.ends{grid-area:2/2;position:relative;height:18px;font-size:13px;line-height:18px;color:var(--soft)}
 .ends span{position:absolute;white-space:nowrap}
 .seg:empty{display:none!important}.seg{display:flex;border:1.5px solid var(--ink);border-radius:4px;overflow:hidden}
 .seg button{padding:2px 10px 0;font-size:15px;font-weight:600;min-width:44px}.seg [aria-pressed=true]{background:var(--ink);color:var(--ground)}
@@ -110,7 +113,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
   <div id="map">
     <div id="gl"></div>
     <div class="when"><b id="rt">Radar</b><span id="rs">Loading</span></div>
-    <div class="key" aria-hidden="true">Light <i></i> Heavy</div>
+    <div class="key" id="key" data-side="in" aria-hidden="true"><b>US, Canada</b><span>Light <i></i> Heavy</span><b>Elsewhere</b><span class="far">Light <i></i> Heavy</span><u></u><span class="none">No radar</span></div>
     <button id="open" aria-label="Open full-screen radar"><svg class="ico" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></button>
     <button id="shut" aria-label="Close full-screen radar"><svg class="ico" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
     <button id="home" aria-label="Center the map on your place"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
@@ -120,7 +123,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
     <button id="play" aria-label="Play radar"><svg viewBox="0 0 24 24"><path d="M7 4l14 8-14 8z"/></svg></button>
     <input id="time" type="range" min="0" max="1" value="0" step="any" aria-label="Radar time">
     <div class="seg" id="span" role="group" aria-label="How far ahead"></div>
-    <span></span><div class="ends" id="ends"></div>
+    <div class="ends" id="ends"></div>
   </div>
 </section>
 
@@ -166,7 +169,7 @@ footer .seg{display:inline-flex;margin-bottom:16px;color:var(--ink)}footer a{col
 <section id="facts" hidden><h2>Right now</h2><dl id="dl"></dl></section>
 <footer>
   <div class="seg" id="units" role="group" aria-label="Units"><button data-m="0">°F, mph</button><button data-m="1">°C, km/h</button></div>
-  <p>Forecast by <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0). Alerts and radar from the <a href="https://www.weather.gov/">National Weather Service</a>. Forecast radar is NOAA's HRRR model, served by <a href="https://mesonet.agron.iastate.edu/">Iowa State University</a>. It's a prediction, so treat it as a guide. Map by <a href="https://openfreemap.org/">OpenFreeMap</a>, © <a href="https://www.openmaptiles.org/">OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.</p>
+  <p>Forecast by <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0). Alerts and US radar from the <a href="https://www.weather.gov/">National Weather Service</a>. Radar everywhere else: <a href="https://www.rainviewer.com/">Weather data by RainViewer</a>. Forecast radar is NOAA's HRRR model, served by <a href="https://mesonet.agron.iastate.edu/">Iowa State University</a>. It's a prediction, so treat it as a guide. Map by <a href="https://openfreemap.org/">OpenFreeMap</a>, © <a href="https://www.openmaptiles.org/">OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.</p>
 </footer>
 </main>
 
@@ -193,12 +196,11 @@ dialog article+article{border-top:1px solid var(--line);margin-top:22px}
 /* Weather. One page, no build step, no API keys, no tracking.
    Served by GitHub Pages from the main branch: push to main and the site updates in a minute or so.
      Forecast         api.open-meteo.com          free for non-commercial use
-     Alerts           api.weather.gov             US only
-     Radar, past hour opengeo.ncep.noaa.gov       National Weather Service, US only
+     Alerts           api.weather.gov             US and its territories
+     Radar, past hour opengeo.ncep.noaa.gov       National Weather Service, for the US and southern Canada
+     Radar, elsewhere api.rainviewer.com          past two hours, free for personal use, must be credited
      Radar, ahead     mesonet.agron.iastate.edu   NOAA's HRRR model, about 18 hours
-     Map              tiles.openfreemap.org
-   outside-us.json is the rest of the world as one shape, cut from Census Bureau and Natural Earth
-   borders (both public domain). The radar map uses it to fade everything that isn't the US.     */
+     Map              tiles.openfreemap.org                                          */
 {
 /* ---------- things you might want to change ---------- */
 const HOME = { name: 'Hoboken', region: 'New Jersey', cc: 'US', lat: 40.744, lon: -74.032 };
@@ -243,7 +245,7 @@ const dateOf = ms => new Date(ms).toISOString().slice(0, 10);
 /* ---------- words and units ---------- */
 const unit = f => app.metric ? (f - 32) / 1.8 : f, degs = v => String(Math.round(v)).replace('-', '−') + '°', deg = f => degs(unit(f));
 const STATES = Object.fromEntries('Alabama AL,Alaska AK,Arizona AZ,Arkansas AR,California CA,Colorado CO,Connecticut CT,Delaware DE,District of Columbia DC,Florida FL,Georgia GA,Hawaii HI,Idaho ID,Illinois IL,Indiana IN,Iowa IA,Kansas KS,Kentucky KY,Louisiana LA,Maine ME,Maryland MD,Massachusetts MA,Michigan MI,Minnesota MN,Mississippi MS,Missouri MO,Montana MT,Nebraska NE,Nevada NV,New Hampshire NH,New Jersey NJ,New Mexico NM,New York NY,North Carolina NC,North Dakota ND,Ohio OH,Oklahoma OK,Oregon OR,Pennsylvania PA,Puerto Rico PR,Rhode Island RI,South Carolina SC,South Dakota SD,Tennessee TN,Texas TX,Utah UT,Vermont VT,Virginia VA,Washington WA,West Virginia WV,Wisconsin WI,Wyoming WY'.split(',').map(s => [s.slice(0, -3), s.slice(-2)]));
-const placeName = p => [p.name, (p.cc === 'US' && STATES[p.region]) || (p.cc === 'US' ? p.region : p.country || p.region)].filter(Boolean).join(', ');
+const placeName = p => [p.name, (p.cc === 'US' && STATES[p.region]) || (p.cc === 'US' ? p.region : { GB: 'UK', AE: 'UAE' }[p.cc] || p.country || p.region)].filter(Boolean).join(', ');
 const speed = v => Math.round(app.metric ? v * 1.609 : v) + (app.metric ? ' km/h' : ' mph');
 const depth = v => app.metric ? (v * 25.4 < 1 ? (v * 25.4).toFixed(1) : Math.round(v * 25.4)) + ' mm' : (v < 1 ? v.toFixed(2) : v.toFixed(1)) + ' in';
 const snowDepth = v => app.metric ? (v * 2.54).toFixed(v < 4 ? 1 : 0) + ' cm' : v.toFixed(1) + ' in';
@@ -283,7 +285,7 @@ const forecastURL = p => 'https://api.open-meteo.com/v1/forecast?latitude=' + p.
   + '&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum,snowfall_sum,precipitation_probability_max,wind_gusts_10m_max';
 
 async function getAlerts(p) { // null means "couldn't check", which the page says out loud
-  if (p.cc !== 'US') return [];
+  if (!['US', 'PR', 'VI', 'GU', 'MP', 'AS'].includes(p.cc)) return []; // the Weather Service also covers the territories
   try { return readAlerts(await get(`https://api.weather.gov/alerts/active?point=${p.lat.toFixed(3)},${p.lon.toFixed(3)}`)); } catch { return null; }
 }
 function readAlerts(json) {
@@ -610,31 +612,45 @@ function openPlaces() {
 const radar = (() => {
   const NWS = 'https://opengeo.ncep.noaa.gov/geoserver', IEM = 'https://mesonet.agron.iastate.edu', LIB = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl';
   const box = $('radar'), slider = $('time'), wide = matchMedia('(min-width:900px)'), darkQ = matchMedia('(prefers-color-scheme:dark)');
-  let map, pin, all = [], frames = [], turn = 0, listed = { at: 0 }, waiting = false, touched = 0, i = 0, nowI = 0, shown = -1, playing = false, timer = 0, long = false, armed = new Set(), started = false, area = '', token = 0;
+  let map, pin, blind = false, all = [], frames = [], turn = 0, listed = { at: 0 }, waiting = false, touched = 0, i = 0, nowI = 0, shown = -1, playing = false, timer = 0, long = false, armed = new Set(), started = false, area = '', token = 0;
   const dark = () => (document.documentElement.dataset.theme || (darkQ.matches ? 'dark' : 'light')) === 'dark';
   const ink = () => dark() ? { land: '#232c31', water: '#10161a', line: '#73828a', road: '#3a464c', text: '#dce5e8', halo: '#161d21' } : { land: '#f4f5f1', water: '#ccd9df', line: '#84918f', road: '#d9dbd4', text: '#26343a', halo: '#f4f5f1' };
-  // which National Weather Service mosaic covers this place
-  const region = ({ lat, lon }) => lat > 23 && lat < 50.5 && lon > -126 && lon < -65 ? 'conus' : lat > 50 && lat < 72 && lon > -172 && lon < -129 ? 'alaska' : lat > 17 && lat < 24 && lon > -162 && lon < -153 ? 'hawaii' : lat > 16 && lat < 20 && lon > -69 && lon < -63 ? 'carib' : '';
+  /* Every spot gets its radar from one source: the National Weather Service inside these lines, RainViewer outside them.
+     The first line takes in southern Canada and runs just below the Mexican border. */
+  const TURF = {
+    conus: [[-130, 55], [-60, 55], [-60, 29], [-78.6, 28], [-79.4, 26.2], [-79.9, 24.4], [-81.8, 23.8], [-83.5, 23.9], [-90, 25], [-96.5, 25.5], [-98.3, 25.6], [-99.5, 26.2], [-100, 27.4], [-100.8, 28.1], [-101.6, 29.4], [-102.4, 29.4], [-103.2, 28.6], [-104.8, 29.3], [-105.4, 30.4], [-106.6, 31.4], [-108.5, 31.4], [-108.5, 31], [-111.1, 31], [-115, 32.2], [-117.3, 32.2], [-130, 31.8]],
+    alaska: [[-176, 72], [-126, 72], [-126, 50], [-176, 50]], hawaii: [[-164, 26], [-151, 26], [-151, 15], [-164, 15]], carib: [[-68.2, 20], [-63.5, 20], [-63.5, 16.5], [-68.2, 16.5]],
+  };
+  const merc = ([lon, lat]) => [(lon + 180) / 360, .5 - Math.asinh(Math.tan(lat * Math.PI / 180)) / (2 * Math.PI)]; // map position, 0 to 1 each way
+  const LINE = Object.fromEntries(Object.entries(TURF).map(([k, p]) => [k, p.map(merc)]));
+  const inside = (P, [x, y]) => P.reduce((on, a, i) => { const b = P[(i + 1) % P.length]; return (a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0] ? !on : on; }, false);
+  function sideOf(P, [x0, y0, x1, y1]) { // is this box 'in' the line, 'out' of it, or on 'both' sides?
+    const crossed = P.some((a, i) => {
+      const b = P[(i + 1) % P.length], dx = b[0] - a[0], dy = b[1] - a[1]; let from = 0, to = 1;
+      for (const [p, q] of [[-dx, a[0] - x0], [dx, x1 - a[0]], [-dy, a[1] - y0], [dy, y1 - a[1]]]) { if (!p) { if (q < 0) return false; } else if (p < 0) from = Math.max(from, q / p); else to = Math.min(to, q / p); }
+      return from < to;
+    });
+    return crossed ? 'both' : inside(P, [(x0 + x1) / 2, (y0 + y1) / 2]) ? 'in' : 'out';
+  }
+  const region = ({ lat, lon }) => Object.keys(LINE).find(k => inside(LINE[k], merc([lon, lat]))) || '';
 
   const still = url => { const b = app.saved.radar.box; return { type: 'image', url, coordinates: [[b[0], b[3]], [b[2], b[3]], [b[2], b[1]], [b[0], b[1]]] }; };
-  const EDGES = { conus: [-127, 23, -61.5, 50.5], alaska: [-178, 51, -129.5, 71.6], hawaii: [-163, 16.5, -152, 24.5], carib: [-71, 14.5, -61.5, 21.5] };
-  let outside = null; // everywhere that isn't the US, as one shape
-  const inUS = () => app.place.cc === 'US', veil = () => inUS() ? 'visible' : 'none', rank = ['coalesce', ['get', 'rank'], 20];
-  const towns = () => ['all', ['in', ['get', 'class'], ['literal', ['city', 'town', 'village']]], ['step', ['zoom'], ['<=', rank, 4], 5.6, ['<=', rank, 6], 6.8, ['<=', rank, 8], 8, true], ...(outside && inUS() ? [['!', ['within', outside]]] : [])];
-  function fence(at, z) { // the map stops at the US: zoomed right out, the whole country fits and there is nowhere else to go
-    const b = EDGES[region(app.place)], { clientWidth: w, clientHeight: h } = $('gl'); if (!b || !w || !h) return { center: at, zoom: clamp(z, 1, 11) };
-    const M = maplibregl.MercatorCoordinate, a = M.fromLngLat([b[0], b[3]]), c = M.fromLngLat([b[2], b[1]]), p = M.fromLngLat(at);
-    z = clamp(z, Math.log2(Math.min(w / (c.x - a.x), h / (c.y - a.y)) / 512), 11); const s = 1024 * 2 ** z;
-    const hold = (v, lo, hi, half) => { const e = Math.min((hi - lo) / 2, 2 * half * half / (hi - lo)); return clamp(v, lo + e, hi - e); }, x = hold(p.x, a.x, c.x, w / s), y = hold(p.y, a.y, c.y, h / s);
-    return { center: x === p.x && y === p.y ? at : new M(x, y).toLngLat(), zoom: z };
-  }
   async function listPast() { // the last hour, every 10 minutes
     if (app.saved) return app.saved.radar.past.map(f => ({ t: f.t, src: still(f.url) }));
     const layer = area + '_bref_qcd', wms = `${NWS}/${area}/${layer}/ows?service=WMS`;
     const xml = await get(wms + '&version=1.3.0&request=GetCapabilities', { as: 'text', tries: 3 });
     const times = xml.match(/<Dimension[^>]*name="time"[^>]*>([^<]+)/)[1].split(',').map(s => Date.parse(s.trim())).sort((a, b) => a - b), last = times.at(-1);
     const picks = [...new Set([60, 50, 40, 30, 20, 10, 0].map(m => times.reduce((a, b) => Math.abs(b - last + m * MIN) < Math.abs(a - last + m * MIN) ? b : a)))];
-    return picks.map(t => ({ t, src: { type: 'raster', tileSize: 512, maxzoom: 8, tiles: [`${wms}&version=1.1.1&request=GetMap&layers=${layer}&styles=&format=image/png&transparent=true&srs=EPSG:3857&width=512&height=512&bbox={bbox-epsg-3857}&time=${new Date(t).toISOString()}`] } }));
+    return picks.map(t => ({ t, src: { type: 'raster', tileSize: 512, maxzoom: 8, tiles: [`nws${wms.slice(5)}&version=1.1.1&request=GetMap&layers=${layer}&styles=&format=image/png&transparent=true&srs=EPSG:3857&width=512&height=512&bbox={bbox-epsg-3857}&time=${new Date(t).toISOString()}#${area}`] } }));
+  }
+  async function listWorld(turf) { // everywhere else: the last two hours, every 10 minutes
+    const d = await get('https://api.rainviewer.com/public/weather-maps.json');
+    return d.radar.past.map(f => ({ t: f.time * 1000, src: { type: 'raster', tileSize: 512, maxzoom: 7, tiles: [`rain${d.host.slice(5)}${f.path}/512/{z}/{x}/{y}/2/1_0.png#${turf}`] } }));
+  }
+  async function hasRadar(p) { // RainViewer publishes a map of where it has none
+    const z = 6, [x, y] = merc([p.lon, p.lat]).map(v => v * 2 ** z), [tx, ty] = [x, y].map(Math.floor), g = new OffscreenCanvas(1, 1).getContext('2d');
+    const im = await createImageBitmap(await (await fetch(`https://tilecache.rainviewer.com/v2/coverage/0/256/${z}/${tx}/${ty}/0/0_0.png`)).blob());
+    g.drawImage(im, (tx - x) * im.width, (ty - y) * im.height); return g.getImageData(0, 0, 1, 1).data[3] < 128;
   }
   async function listAhead(last) { // NOAA's HRRR model: every 30 minutes for 6 hours, then hourly to the end of the run
     if (app.saved) return app.saved.radar.next.map(f => ({ t: f.t, ahead: true, src: still(f.url) }));
@@ -654,17 +670,18 @@ const radar = (() => {
     });
   }
   async function style() { // the preview ships its own small map file, the live app uses OpenFreeMap's tiles
-    const c = ink(), own = app.saved ? await get('map.json', { tries: 1 }) : null, is = (...k) => ['in', ['get', 'class'], ['literal', k]], dry = ['!=', ['get', 'maritime'], 1], level = ['coalesce', ['get', 'admin_level'], 99], grow = (a, x, b, y) => ['interpolate', ['linear'], ['zoom'], a, x, b, y];
+    const c = ink(), own = app.saved ? await get('map.json', { tries: 1 }) : null, is = (...k) => ['in', ['get', 'class'], ['literal', k]], dry = ['!=', ['get', 'maritime'], 1], rank = ['coalesce', ['get', 'rank'], 20], level = ['coalesce', ['get', 'admin_level'], 99], grow = (a, x, b, y) => ['interpolate', ['linear'], ['zoom'], a, x, b, y];
     const L = (id, type, from, more) => own ? { id, type, source: from, ...more } : { id, type, source: 'osm', 'source-layer': from, ...more };
-    return { version: 8, sources: { here: { type: 'geojson', data: here() }, ...(own ? Object.fromEntries(Object.entries(own).map(([k, data]) => [k, { type: 'geojson', data }])) : { osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' }, outside: { type: 'geojson', data: outside || { type: 'FeatureCollection', features: [] } } }) }, layers: [
+    return { version: 8, sources: { here: { type: 'geojson', data: here() }, ...(own ? Object.fromEntries(Object.entries(own).map(([k, data]) => [k, { type: 'geojson', data }])) : { osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' }, gaps: { type: 'raster', tileSize: 512, maxzoom: 7, tiles: ['https://tilecache.rainviewer.com/v2/coverage/0/512/{z}/{x}/{y}/0/0_0.png'] } }) }, layers: [
       { id: 'back', type: 'background', paint: { 'background-color': own ? c.water : c.land } },
       own ? L('land', 'fill', 'land', { paint: { 'fill-color': c.land } }) : L('water', 'fill', 'water', { paint: { 'fill-color': c.water } }),
       ...(own ? [] : [L('street', 'line', 'transportation', { minzoom: 9.5, filter: is('primary', 'secondary'), paint: { 'line-color': c.road, 'line-width': grow(9.5, .6, 13, 3) } })]),
       L('road', 'line', 'transportation', { minzoom: 5, filter: is('motorway', 'trunk'), paint: { 'line-color': c.road, 'line-width': grow(5, .7, 11, 3.5) } }),
+      ...(own ? [] : [{ id: 'gaps', type: 'raster', source: 'gaps', paint: { 'raster-opacity': dark() ? .09 : .13, 'raster-brightness-min': dark() ? 1 : 0, 'raster-fade-duration': 0 } }]), // shade where there's no radar, so blank never passes for dry
       L('county', 'line', 'boundary', { minzoom: 7.4, filter: ['all', ['==', level, 6], dry], paint: { 'line-color': c.line, 'line-width': .7, 'line-opacity': .6 } }),
-      L('state', 'line', 'boundary', { filter: ['all', ['<=', level, 4], dry], paint: { 'line-color': c.line, 'line-width': grow(4, .8, 9, 2) } }),
-      ...(own ? [] : [{ id: 'outside', type: 'fill', source: 'outside', layout: { visibility: veil() }, paint: { 'fill-color': c.water, 'fill-opacity': grow(8, .8, 9.5, 0) } }]), // other countries fade back, and lose their names
-      L('town', 'symbol', 'place', { filter: towns(), layout: { 'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']], 'text-font': ['Overpass Semibold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 2.5, 11, 5, 12.5, 10, 16], 'symbol-sort-key': rank, 'text-padding': 5, 'text-max-width': 7, 'text-variable-anchor': ['center', 'top', 'bottom', 'left', 'right'], 'text-radial-offset': .9 }, paint: { 'text-color': c.text, 'text-halo-color': c.halo, 'text-halo-width': 1.6 } }),
+      L('state', 'line', 'boundary', { ...(own ? {} : { minzoom: 2.6 }), filter: ['all', ['<=', level, 4], dry], paint: { 'line-color': c.line, 'line-width': grow(4, .8, 9, 2) } }),
+      ...(own ? [] : [L('nation', 'line', 'boundary', { filter: ['all', ['==', level, 2], dry], paint: { 'line-color': c.line, 'line-width': grow(1, .8, 9, 2.8) } })]),
+      L('town', 'symbol', 'place', { filter: ['all', is('city', 'town', 'village'), ['step', ['zoom'], ['<=', rank, 4], 5.6, ['<=', rank, 6], 6.8, ['<=', rank, 8], 8, true]], layout: { 'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']], 'text-font': ['Overpass Semibold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 2.5, 11, 5, 12.5, 10, 16], 'symbol-sort-key': rank, 'text-padding': 5, 'text-max-width': 7, 'text-variable-anchor': ['center', 'top', 'bottom', 'left', 'right'], 'text-radial-offset': .9 }, paint: { 'text-color': c.text, 'text-halo-color': c.halo, 'text-halo-width': 1.6 } }),
       { id: 'here', type: 'symbol', source: 'here', layout: { 'text-field': 'O', 'text-font': ['Overpass Semibold'], 'text-size': 20, 'text-allow-overlap': true }, paint: { 'text-opacity': 0 } }, // invisible, holds the pin's space
     ] };
   }
@@ -672,17 +689,26 @@ const radar = (() => {
   const id = n => 'f' + n;
   function arm(n) { // add a frame, or wake it up, so that its picture loads
     if (n < 0 || n >= frames.length || armed.has(n)) return;
-    if (!map.getSource(id(n))) { map.addSource(id(n), frames[n].src); map.addLayer({ id: id(n), type: 'raster', source: id(n), paint: { 'raster-opacity': 0, 'raster-fade-duration': 0, 'raster-opacity-transition': { duration: 0 } } }, 'county'); }
-    else map.setLayoutProperty(id(n), 'visibility', 'visible');
+    lay(id(n), frames[n].src); if (frames[n].world) lay('w' + n, frames[n].world);
     armed.add(n);
   }
+  function lay(key, src) {
+    if (map.getSource(key)) return map.setLayoutProperty(key, 'visibility', 'visible');
+    map.addSource(key, src); map.addLayer({ id: key, type: 'raster', source: key, paint: { 'raster-opacity': 0, 'raster-fade-duration': 0, 'raster-opacity-transition': { duration: 0 } } }, 'county');
+  }
+  const both = (n, act) => { for (const key of [id(n), 'w' + n]) if (map.getLayer(key)) act(key); }, glow = (n, v) => both(n, key => map.setPaintProperty(key, 'raster-opacity', v));
+  function join(world) { // give each radar frame the rest of the world from the same moment
+    for (const f of all) if (!f.ahead) { const w = world.reduce((a, b) => Math.abs(b.t - f.t) < Math.abs(a.t - f.t) ? b : a); if (Math.abs(w.t - f.t) < 11 * MIN) f.world = w.src; }
+    for (const n of armed) if (frames[n]?.world) lay('w' + n, frames[n].world);
+    if (shown >= 0) glow(shown, RADAR_OPACITY);
+  }
   const ready = n => armed.has(n) && map.isSourceLoaded(id(n));
-  function rest() { for (const n of [...armed]) if (n !== shown && n !== i) { map.setLayoutProperty(id(n), 'visibility', 'none'); armed.delete(n); } } // idle frames shouldn't reload while you pan
-  function reveal(n) { if (shown === n) return; if (shown >= 0 && map.getLayer(id(shown))) map.setPaintProperty(id(shown), 'raster-opacity', 0); map.setPaintProperty(id(n), 'raster-opacity', RADAR_OPACITY); shown = n; }
+  function rest() { for (const n of [...armed]) if (n !== shown && n !== i) { both(n, key => map.setLayoutProperty(key, 'visibility', 'none')); armed.delete(n); } } // idle frames shouldn't reload while you pan
+  function reveal(n) { if (shown === n) return; if (shown >= 0) glow(shown, 0); glow(n, RADAR_OPACITY); shown = n; }
   function label(loading) {
     const f = frames[i]; if (!f) return; const t = f.t + offset(), gap = Math.max(1, Math.round((f.t - (app.saved ? app.saved.now : Date.now())) / MIN) * (f.ahead ? 1 : -1)), h = Math.floor(gap / 60), m = gap % 60;
     $('rt').textContent = clock(Math.floor(t / MIN) * MIN); $('rt').parentElement.classList.toggle('fc', !!f.ahead);
-    $('rs').textContent = loading ? 'Loading' : f.ahead ? `Forecast, ${h ? h + ' h ' : ''}${m ? m + ' min ' : ''}ahead` : i === nowI ? 'Latest radar' : `Radar, ${gap} min ago`;
+    $('rs').textContent = loading ? 'Loading' : f.ahead ? `Forecast, ${h ? h + ' h ' : ''}${m ? m + ' min ' : ''}ahead` : blind ? 'No radar in this area' : i === nowI ? 'Latest radar' : `Radar, ${gap} min ago`;
     slider.value = f.t; slider.setAttribute('aria-valuetext', $('rt').textContent + ', ' + $('rs').textContent);
   }
   async function show(n, patience = 9000) { // resolves true once the frame is really on screen
@@ -709,37 +735,53 @@ const radar = (() => {
     const a = frames[0].t, z = waiting ? last + 6 * HOUR : frames.at(-1).t, at = (last - a) / (z - a || 1) * 100; slider.min = a; slider.max = z; slider.value = last;
     slider.style.setProperty('--track', `linear-gradient(90deg,var(--ink) ${at}%,transparent ${at}%),repeating-linear-gradient(90deg,var(--soft) 0 5px,transparent 5px 8px)`);
     const put = (x, s) => { const e = make('span', { textContent: s }); e.style.cssText = x > 88 ? 'right:0' : `left:${x}%;transform:translateX(${x > 6 ? -50 : 0}%)`; return e; };
-    $('ends').replaceChildren(put(at, 'Now'), ...(waiting ? [put(100, 'Loading forecast')] : ahead.length ? [put(100, clock(z + offset()))] : [put(0, area === 'conus' ? 'Past hour (no forecast right now)' : 'Past hour')]));
+    $('ends').replaceChildren(put(at, 'Now'), ...(waiting ? [put(100, 'Loading forecast')] : ahead.length ? [put(100, clock(z + offset()))] : [put(0, area === 'conus' ? 'Past hour (no forecast right now)' : area ? 'Past hour' : 'Past 2 hours')]));
     $('span').replaceChildren(...(far > 7 ? [[false, '6 h'], [true, Math.round(far) + ' h']] : []).map(([v, s]) => { const b = make('button', { textContent: s, onclick() { if (long === v) return; const t = frames[i].t, was = playing; stop(); long = v; timeline(); show(Math.max(0, frames.findLastIndex(f => f.t <= t))); if (was) play(); } }); b.setAttribute('aria-pressed', String(long === v)); b.disabled = waiting; return b; }));
   }
-  function clear() { stop(); if (map) for (const n of all.keys()) { if (map.getLayer(id(n))) map.removeLayer(id(n)); if (map.getSource(id(n))) map.removeSource(id(n)); } armed.clear(); shown = -1; }
+  function clear() { stop(); if (map) for (const n of all.keys()) both(n, key => { map.removeLayer(key); map.removeSource(key); }); armed.clear(); shown = -1; }
+  const list = () => area ? listPast() : listWorld('');
   async function refresh(early) { // the newest call wins, so switching places mid-load is safe
-    const me = ++turn, place = app.place, before = area; listed = { at: Date.now(), key: keyOf(place) }; area = app.saved ? 'saved' : region(place);
-    if (!area) { clear(); frames = all = []; return fail('Radar covers the United States in this version.', false); }
-    const past = await (early && before === area ? early : listPast()); if (me !== turn) return;
+    const me = ++turn, place = app.place, before = area; listed = { at: Date.now(), key: keyOf(place) }; area = app.saved ? 'saved' : region(place); legend();
+    blind = false; if (!area) hasRadar(place).then(ok => { if (me === turn) { blind = !ok; label(shown !== i); } }).catch(() => {});
+    const past = await (early && before === area ? early : list()); if (me !== turn) return;
     clear(); all = past; waiting = area === 'conus' || !!app.saved; timeline(); $('oops').hidden = true;
+    if (area && area !== 'saved') listWorld(area).then(w => { if (me === turn) join(w); }).catch(() => {}); // the rest of the world can turn up a moment later
     const first = show(nowI), ahead = await listAhead(past.at(-1).t).catch(() => []); if (me !== turn) return; // the map already shows the current radar by now
     all = [...past, ...ahead]; waiting = false; timeline(); label(shown !== i);
     await first; for (let n = nowI - 1; n >= 0 && !playing && me === turn; n--) { arm(n); await wait(120); } // have the past hour ready to play
   }
   function gestures() { const on = wide.matches || box.classList.contains('full'); for (const h of ['dragPan', 'scrollZoom', 'touchZoomRotate', 'doubleClickZoom', 'keyboard']) map[h][on ? 'enable' : 'disable'](); map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation(); }
+  function legend() { // explain the colours that are actually in view
+    if (!map) return; const b = map.getBounds(), [x0, y0] = merc([b.getWest(), b.getNorth()]), [x1, y1] = merc([b.getEast(), b.getSouth()]), k = Math.floor((x0 + x1) / 2), P = LINE[area];
+    $('key').dataset.side = area === 'saved' ? 'in' : P ? sideOf(P, [x0 - k, y0, x1 - k, y1]) : 'out'; $('key').firstChild.textContent = area === 'conus' ? 'US, Canada' : 'US';
+  }
   function full(on) { box.classList.toggle('full', on); document.body.style.overflow = on ? 'hidden' : ''; for (const n of document.querySelectorAll('main>:not(#radar):not(style)')) n.inert = on; if (map) { map.resize(); gestures(); } $(on ? 'shut' : 'open').focus({ preventScroll: true }); }
   async function begin() {
     try {
       area = app.saved ? 'saved' : region(app.place);
-      const early = area ? listPast() : null; early?.catch(() => {}); // ask for radar times while the map library loads
-      await Promise.all([loadLib(), document.fonts.load('600 16px "Overpass Semibold"'), app.saved || get('outside-us.json', { tries: 1, ms: 6000 }).then(g => { outside = g; }).catch(() => {})]);
-      maplibregl.addProtocol('retry', async (req, stopper) => { // the forecast server drops the odd connection, so ask again
-        for (let n = 1; ; n++) try { const r = await fetch('https' + req.url.slice(5), { signal: AbortSignal.any([stopper.signal, AbortSignal.timeout(6000)]) }); if (!r.ok) throw new Error('HTTP ' + r.status); return { data: await r.arrayBuffer() }; } catch (e) { if (n > 3 || stopper.signal.aborted) throw e; await wait(300 * n); } });
+      const early = list(); early.catch(() => {}); // ask for radar times while the map library loads
+      await Promise.all([loadLib(), document.fonts.load('600 16px "Overpass Semibold"')]);
+      const ask = async (url, stopper, tries) => { for (let n = 1; ; n++) try { const r = await fetch(url, { signal: AbortSignal.any([stopper.signal, AbortSignal.timeout(6000)]) }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.arrayBuffer(); } catch (e) { if (n >= tries || stopper.signal.aborted) throw e; await wait(300 * n); } };
+      maplibregl.addProtocol('retry', async (req, stopper) => ({ data: await ask('https' + req.url.slice(5), stopper, 4) })); // the forecast server drops the odd connection, so ask again
+      const trimmed = (keep, tries, boxOf) => async (req, stopper) => { // a radar tile, cut along the line where the two sources meet
+        const [url, turf] = req.url.split('#'), P = LINE[turf], b = boxOf(url), side = P ? sideOf(P, b) : 'out';
+        if (P && side !== 'both' && side !== keep) return { data: await createImageBitmap(new ImageData(1, 1)) }; // nothing of this one is needed, so don't ask for it
+        const data = await ask('https' + url.slice(url.indexOf(':')), stopper, tries); if (side !== 'both') return { data };
+        const im = await createImageBitmap(new Blob([data])), c = new OffscreenCanvas(im.width, im.height), g = c.getContext('2d'); g.drawImage(im, 0, 0);
+        g.globalCompositeOperation = keep === 'in' ? 'destination-in' : 'destination-out'; g.beginPath(); for (const [x, y] of P) g.lineTo((x - b[0]) / (b[2] - b[0]) * c.width, (y - b[1]) / (b[3] - b[1]) * c.height); g.fill();
+        return { data: await createImageBitmap(c) };
+      };
+      maplibregl.addProtocol('nws', trimmed('in', 3, url => { const [w, s, e, n] = url.match(/bbox=([^&]+)/)[1].split(',').map(v => v / 40075016.6856); return [.5 + w, .5 - n, .5 + e, .5 - s]; }));
+      maplibregl.addProtocol('rain', trimmed('out', 2, url => { const [z, x, y] = url.match(/\/512\/(\d+)\/(\d+)\/(\d+)\//).slice(1).map(Number), s = 2 ** z; return [x / s, y / s, (x + 1) / s, (y + 1) / s]; }));
       const b = app.saved?.radar.box;
-      map = new maplibregl.Map({ container: 'gl', style: await style(), center: center(), zoom: RADAR_ZOOM, minZoom: b ? 3.5 : 1, maxZoom: 11, maxBounds: b && [[b[0], b[1]], [b[2], b[3]]], transformConstrain: b ? null : fence, dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false, fadeDuration: 0 });
-      map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: app.saved ? 'Map: U.S. Census Bureau, Natural Earth, GeoNames. Radar: NWS, NOAA' : 'Radar: NWS, NOAA, Iowa State' }));
+      map = new maplibregl.Map({ container: 'gl', style: await style(), center: center(), zoom: RADAR_ZOOM, minZoom: b ? 3.5 : .5, maxZoom: 11, maxBounds: b && [[b[0], b[1]], [b[2], b[3]]], dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false, fadeDuration: 0 });
+      map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: app.saved ? 'Map: U.S. Census Bureau, Natural Earth, GeoNames. Radar: NWS, NOAA' : 'Radar: NWS, NOAA, Iowa State. <a href="https://www.rainviewer.com/" target="_blank">Weather data by RainViewer</a>' }));
       pin = new maplibregl.Marker({ element: make('div', { className: 'pin' }) }).setLngLat(center()).addTo(map);
       const credit = $('gl').querySelector('.maplibregl-ctrl-attrib'); credit?.classList.remove('maplibregl-compact-show'); credit?.removeAttribute('open');
       await new Promise(ok => map.once('style.load', ok));
-      gestures(); map.on('movestart', e => { if (e.originalEvent && !playing) rest(); });
+      gestures(); map.on('moveend', legend); map.on('movestart', e => { if (e.originalEvent && !playing) rest(); });
       wide.addEventListener('change', () => { gestures(); map.resize(); }); new ResizeObserver(() => map.resize()).observe($('map'));
-      const recolor = async () => { const s = await style(); for (const l of s.layers) for (const [k, v] of Object.entries(l.paint || {})) if (/color/.test(k)) map.setPaintProperty(l.id, k, v); };
+      const recolor = async () => { const s = await style(); for (const l of s.layers) for (const [k, v] of Object.entries(l.paint || {})) if (/color|raster/.test(k)) map.setPaintProperty(l.id, k, v); };
       darkQ.addEventListener('change', recolor); new MutationObserver(recolor).observe(document.documentElement, { attributeFilter: ['data-theme'] });
       await refresh(early);
     } catch (e) { console.warn('Radar:', e); fail(); }
@@ -758,7 +800,7 @@ const radar = (() => {
   return {
     fail,
     start() { if (started) { if (map && (listed.key !== keyOf(app.place) || (!playing && Date.now() - touched > 2 * MIN && Date.now() - listed.at > 4 * MIN))) refresh().catch(() => frames.length || fail()); return; } started = true; begin(); },
-    move() { turn++; if (map) { clear(); frames = all = []; map.jumpTo({ center: center(), zoom: RADAR_ZOOM }); if (map.getLayer('outside')) { map.setLayoutProperty('outside', 'visibility', veil()); map.setFilter('town', towns()); } pin.setLngLat(center()); map.getSource('here')?.setData(here()); $('rs').textContent = 'Loading'; } },
+    move() { turn++; if (map) { clear(); frames = all = []; map.jumpTo({ center: center(), zoom: RADAR_ZOOM }); pin.setLngLat(center()); map.getSource('here')?.setData(here()); $('rs').textContent = 'Loading'; } },
   };
 })();
 
