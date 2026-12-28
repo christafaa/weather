@@ -581,15 +581,15 @@ const radar = (() => {
     });
   }
   async function style() { // the preview ships its own small map file, the live app uses OpenFreeMap's tiles
-    const c = ink(), own = app.saved ? await get('map.json', { tries: 1 }) : null, is = (...k) => ['in', ['get', 'class'], ['literal', k]], dry = ['!=', ['get', 'maritime'], 1], rank = ['coalesce', ['get', 'rank'], 20], grow = (a, x, b, y) => ['interpolate', ['linear'], ['zoom'], a, x, b, y];
+    const c = ink(), own = app.saved ? await get('map.json', { tries: 1 }) : null, is = (...k) => ['in', ['get', 'class'], ['literal', k]], dry = ['!=', ['get', 'maritime'], 1], rank = ['coalesce', ['get', 'rank'], 20], level = ['coalesce', ['get', 'admin_level'], 99], grow = (a, x, b, y) => ['interpolate', ['linear'], ['zoom'], a, x, b, y];
     const L = (id, type, from, more) => own ? { id, type, source: from, ...more } : { id, type, source: 'osm', 'source-layer': from, ...more };
     return { version: 8, sources: { here: { type: 'geojson', data: here() }, ...(own ? Object.fromEntries(Object.entries(own).map(([k, data]) => [k, { type: 'geojson', data }])) : { osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } }) }, layers: [
       { id: 'back', type: 'background', paint: { 'background-color': own ? c.water : c.land } },
       own ? L('land', 'fill', 'land', { paint: { 'fill-color': c.land } }) : L('water', 'fill', 'water', { paint: { 'fill-color': c.water } }),
       ...(own ? [] : [L('street', 'line', 'transportation', { minzoom: 9.5, filter: is('primary', 'secondary'), paint: { 'line-color': c.road, 'line-width': grow(9.5, .6, 13, 3) } })]),
       L('road', 'line', 'transportation', { minzoom: 5, filter: is('motorway', 'trunk'), paint: { 'line-color': c.road, 'line-width': grow(5, .7, 11, 3.5) } }),
-      L('county', 'line', 'boundary', { minzoom: 7.4, filter: ['all', ['==', ['get', 'admin_level'], 6], dry], paint: { 'line-color': c.line, 'line-width': .7, 'line-opacity': .6 } }),
-      L('state', 'line', 'boundary', { filter: ['all', ['<=', ['get', 'admin_level'], 4], dry], paint: { 'line-color': c.line, 'line-width': grow(4, .8, 9, 2) } }),
+      L('county', 'line', 'boundary', { minzoom: 7.4, filter: ['all', ['==', level, 6], dry], paint: { 'line-color': c.line, 'line-width': .7, 'line-opacity': .6 } }),
+      L('state', 'line', 'boundary', { filter: ['all', ['<=', level, 4], dry], paint: { 'line-color': c.line, 'line-width': grow(4, .8, 9, 2) } }),
       L('town', 'symbol', 'place', { filter: ['all', is('city', 'town', 'village'), ['step', ['zoom'], ['<=', rank, 4], 5.6, ['<=', rank, 6], 6.8, ['<=', rank, 8], 8, true]], layout: { 'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']], 'text-font': ['Overpass Semibold'], 'text-size': grow(5, 12.5, 10, 16), 'symbol-sort-key': rank, 'text-padding': 5, 'text-max-width': 7, 'text-variable-anchor': ['center', 'top', 'bottom', 'left', 'right'], 'text-radial-offset': .9 }, paint: { 'text-color': c.text, 'text-halo-color': c.halo, 'text-halo-width': 1.6 } }),
       { id: 'here', type: 'symbol', source: 'here', layout: { 'text-field': 'O', 'text-font': ['Overpass Semibold'], 'text-size': 20, 'text-allow-overlap': true }, paint: { 'text-opacity': 0 } }, // invisible, holds the pin's space
     ] };
