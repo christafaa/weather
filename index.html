@@ -133,10 +133,11 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 .land::before{content:"";position:absolute;inset:0 100% 0 calc(-30px - var(--l))} /* the scale can start a drag too */
 .land>svg{width:100%;height:auto;overflow:visible}
 .axis{font-size:13px;fill:var(--soft);text-anchor:end}
+.horizon path{stroke-linecap:round;stroke-linejoin:round;fill:none}.horizon .edge{stroke:#fff;stroke-width:5.4}.horizon .sun{stroke:#e08600;stroke-width:2.2}.horizon .disc{fill:#e08600}
 .rod,.dot,.tag{pointer-events:none;transition:transform .1s}
 .rod{transform:translateX(var(--x));visibility:hidden}.moved .rod{visibility:visible}
 .dot{transform:translate(var(--x),var(--y))}
-.tag{transform:translate(var(--dx),-25px)}.held .tag{transform:translate(var(--dx),-58px)} /* higher while touched, to clear the finger */
+.tag{transform:translate(var(--dx),-25px)}.held .tag{transform:translate(var(--dx),var(--lift))} /* higher while touched, to clear the finger */
 .hrs{position:relative;display:grid;line-height:1.25;padding-top:4px;text-align:center}.hrs .wx{margin:0 auto 2px}
 .hrs small{display:block;font-size:13px;color:var(--soft);white-space:nowrap}.hrs b{display:block;font-size:18px}.hrs em{font-style:normal;font-size:14px;font-weight:600;color:var(--rain)}
 </style>
@@ -415,6 +416,10 @@ function heat(f) { // the color of one temperature
   return `rgb(${rgb(a).map((v, i) => Math.round(v + (to[i] - v) * (f - t0) / (t1 - t0)))})`;
 }
 let charts = 0;
+function horizon(x, y, rising) { // half a sun on the horizon, with an arrow for which way it's going
+  const lines = 'M-11.5 0H11.5M-9.6-3.6l-2.2-.8M9.6-3.6l2.2-.8M-7-7.6l-1.6-1.7M7-7.6l1.6-1.7' + (rising ? 'M0-9.4V-17M-3.4-13.8L0-17.2l3.4 3.4' : 'M0-17.4V-10M-3.4-13.2L0-9.8l3.4-3.4'), disc = 'M-5.8 0a5.8 5.8 0 0 1 11.6 0z';
+  return `<g class="horizon" transform="translate(${x.toFixed(1)} ${y})"><path class="edge" d="${lines}${disc}"/><path class="sun" d="${lines}"/><path class="disc" d="${disc}"/></g>`;
+}
 const seeded = n => () => (n = (n * 16807) % 2147483647) / 2147483647;
 function marks(h, x, w, y0, y1, rnd, { size = 12, most = 9, alpha = .62 } = {}) { // rain slants with the wind, as seen facing north
   const slant = -Math.sin(h.dir * Math.PI / 180) * Math.min(h.gust / 55, 1) * .9; let d = '';
@@ -446,17 +451,18 @@ function landscape(box, hs, label, readEl) {
   let line = `M0 ${pts[0][1].toFixed(1)}`;
   const tilt = i => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; return (b[1] - a[1]) / (b[0] - a[0] || 1); };
   for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], dx = (b[0] - a[0]) / 3; line += `C${[a[0] + dx, a[1] + tilt(i - 1) * dx, b[0] - dx, b[1] - tilt(i) * dx, b[0], b[1]].map(v => v.toFixed(1)).join(' ')}`; }
-  let s = `<rect width="${W}" height="${H}" style="fill:var(--night)"/>`;
-  for (const d of app.days.values()) { const [from, to] = [d.rise, d.set].map(t => clamp(((t - hs[0].ms) / HOUR + .5) * w, 0, W)); if (to > from) s += `<rect x="${from.toFixed(1)}" width="${(to - from).toFixed(1)}" height="${H}" style="fill:var(--day)"/>`; }
+  let s = `<rect width="${W}" height="${H}" style="fill:var(--night)"/>`; const suns = []; // where the shading changes
+  for (const d of app.days.values()) { const [from, to] = [d.rise, d.set].map(t => clamp(((t - hs[0].ms) / HOUR + .5) * w, 0, W)); if (to > from) s += `<rect x="${from.toFixed(1)}" width="${(to - from).toFixed(1)}" height="${H}" style="fill:var(--day)"/>`; if (from > 0 && from < W && to > from) suns.push([from, true]); if (to > from && to < W) suns.push([to, false]); }
   let grid = '', axis = '';
   for (let v = a; v <= b; v += gap) { const y = Math.round(yOf(v)) + .5; grid += `M0 ${y}H${W}`; axis += `<text x="-8" y="${y + 4.5}">${degs(v)}</text>`; }
   s += `<path d="${grid}" fill="none" stroke="#8499a8" stroke-opacity=".5"/>`;
+  s += suns.map(([x, up]) => horizon(clamp(x, 15, W - 15), 23, up)).join('');
   const k = hs.reduce((a, h, i) => h.gust > hs[a].gust ? i : a, 0);
   if (hs[k].gust >= 35) { // a wind flag at the strongest gust, flying downwind
     const text = speed(hs[k].gust), fw = text.length * 8 + 20, x = mid(k); let dir = Math.sin(hs[k].dir * Math.PI / 180) > 0 ? -1 : 1;
     if (x + dir * fw < 4 || x + dir * fw > W - 4) dir = -dir;
-    const X = d => (x + dir * d).toFixed(1), t = yOf(temps[k]) < 98 ? 130 : 12; // below the line when it runs high, above it when it runs low
-    s += `<path d="M${X(0)} ${H}V9" stroke="#fff" stroke-width="4.6"/><path d="M${X(0)} ${H}V10" stroke="#17242a" stroke-width="2.2"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#17242a" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
+    const X = d => (x + dir * d).toFixed(1), t = yOf(temps[k]) < 98 ? 130 : 29; // below the line when it runs high, above it when it runs low
+    s += `<path d="M${X(0)} ${H}V${Math.min(t, 100) - 3}" stroke="#fff" stroke-width="4.6"/><path d="M${X(0)} ${H}V${Math.min(t, 100) - 2}" stroke="#17242a" stroke-width="2.2"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#17242a" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
   }
   s += `<g class="rod" fill="none"><path d="M0 0V${H}" stroke="#17242a" stroke-opacity=".6" stroke-width="4"/><path d="M0 0V${H}" stroke="#fff" stroke-width="2"/></g>`;
   const hue = 'heat' + ++charts, stops = HEAT.map(([t, c]) => `<stop offset="${(t - HEAT[0][0]) / (HEAT.at(-1)[0] - HEAT[0][0])}" stop-color="${c}"/>`).join('');
@@ -476,7 +482,7 @@ function landscape(box, hs, label, readEl) {
   const put = i => {
     at = i; const x = mid(i), text = deg(hs[i].temp), tw = text.length * 9 + 11;
     num.textContent = text; ball.setAttribute('fill', heat(hs[i].temp)); plate.setAttribute('width', tw); plate.setAttribute('x', -tw / 2);
-    for (const [name, v] of [['--x', x], ['--y', yOf(temps[i])], ['--dx', clamp(x, tw / 2 + 1, W - tw / 2 - 5) - x]]) land.style.setProperty(name, v.toFixed(1) + 'px');
+    for (const [name, v] of [['--x', x], ['--y', yOf(temps[i])], ['--dx', clamp(x, tw / 2 + 1, W - tw / 2 - 5) - x], ['--lift', Math.max(-58, 13 - yOf(temps[i]))]]) land.style.setProperty(name, v.toFixed(1) + 'px');
     land.setAttribute('aria-valuenow', i); land.setAttribute('aria-valuetext', `${when(i)}: ${words(hs[i])}`);
   };
   const pick = i => { put(clamp(i, 0, n - 1)); say(at); dot.removeAttribute('hidden'); land.classList.add('moved'); moved = true; settle = home; };
