@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Skyline weather</title>
+<title>Weather</title>
 <meta name="description" content="Radar, forecast and weather alerts on one page.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2b3a46">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Skyline">
+<meta name="apple-mobile-web-app-title" content="Weather">
 <link rel="preload" href="font.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" href="icon.png">
@@ -60,7 +60,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 <header id="now">
   <svg id="scene" aria-hidden="true"></svg>
   <div class="bar">
-    <h1 id="place">Skyline weather</h1>
+    <h1 id="place">Weather</h1>
     <span id="stamp">Loading</span>
     <button id="refresh" aria-label="Refresh the forecast"><svg class="ico" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/></svg></button>
   </div>
@@ -183,7 +183,7 @@ dialog article+article{border-top:1px solid var(--line);margin-top:22px}
 @font-face{font-family:"Overpass Semibold";font-weight:100 900;font-display:swap;src:url(font.woff2) format("woff2")}
 </style>
 <script>
-/* Skyline weather. One page, no build step, no API keys, no tracking.
+/* Weather. One page, no build step, no API keys, no tracking.
    Served by GitHub Pages from the main branch: push to main and the site updates in a minute or so.
      Forecast         api.open-meteo.com          free for non-commercial use
      Alerts           api.weather.gov             US only
@@ -204,8 +204,8 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const wait = ms => new Promise(done => setTimeout(done, ms));
 const make = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const store = (() => {
-  let data = {}; const KEY = 'skyline.v1';
-  try { data = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+  let data = {}; const KEY = 'weather.v1', OLD = 'skyline.v1'; // OLD: places and units saved before the app was renamed
+  try { data = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(OLD)) || {}; } catch {}
   return { get: k => data[k], set(k, v) { data[k] = v; try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {} } };
 })();
 async function get(url, { tries = 2, ms = 9000, as = 'json' } = {}) {
