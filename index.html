@@ -445,7 +445,7 @@ let settle = null; // sends a moved dot back to the current hour
 addEventListener('pointerdown', e => { if (settle && !settle.land.contains(e.target)) settle(); }, true);
 function landscape(box, hs, label, readEl) {
   box.classList.add('plot');
-  const W = Math.round(box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft)) || 344, n = hs.length, w = W / n, H = 176;
+  const W = Math.round(box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft)) || 344, n = hs.length, w = W / n, H = 190;
   const temps = hs.map(h => unit(h.temp)), [a, b, gap] = scale(), yOf = v => 160 - (v - a) / (b - a) * 116, mid = i => (i + .5) * w;
   const pts = [[0, yOf(temps[0])], ...temps.map((t, i) => [mid(i), yOf(t)]), [W, yOf(temps[n - 1])]];
   let line = `M0 ${pts[0][1].toFixed(1)}`;
@@ -456,13 +456,14 @@ function landscape(box, hs, label, readEl) {
   let grid = '', axis = '';
   for (let v = a; v <= b; v += gap) { const y = Math.round(yOf(v)) + .5; grid += `M0 ${y}H${W}`; axis += `<text x="-8" y="${y + 4.5}">${degs(v)}</text>`; }
   s += `<path d="${grid}" fill="none" stroke="#8499a8" stroke-opacity=".5"/>`;
-  s += suns.map(([x, up]) => horizon(clamp(x, 15, W - 15), 23, up)).join('');
+  s += suns.map(([x, up]) => horizon(clamp(x, 15, W - 15), H - 5, up)).join('');
   const k = hs.reduce((a, h, i) => h.gust > hs[a].gust ? i : a, 0);
   if (hs[k].gust >= 35) { // a wind flag at the strongest gust, flying downwind
     const text = speed(hs[k].gust), fw = text.length * 8 + 20, x = mid(k); let dir = Math.sin(hs[k].dir * Math.PI / 180) > 0 ? -1 : 1;
     if (x + dir * fw < 4 || x + dir * fw > W - 4) dir = -dir;
-    const X = d => (x + dir * d).toFixed(1), t = yOf(temps[k]) < 98 ? 130 : 29; // below the line when it runs high, above it when it runs low
-    s += `<path d="M${X(0)} ${H}V${Math.min(t, 100) - 3}" stroke="#fff" stroke-width="4.6"/><path d="M${X(0)} ${H}V${Math.min(t, 100) - 2}" stroke="#17242a" stroke-width="2.2"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#17242a" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
+    const X = d => (x + dir * d).toFixed(1), t = yOf(temps[k]) < 98 ? 130 : 12; // below the line when it runs high, above it when it runs low
+    const foot = suns.some(([at]) => Math.abs(at - x) < 17) ? 164 : H; // stop short of a sunrise or sunset right beside it
+    s += `<path d="M${X(0)} ${foot}V${Math.min(t, 100) - 3}" stroke="#fff" stroke-width="4.6"/><path d="M${X(0)} ${foot}V${Math.min(t, 100) - 2}" stroke="#17242a" stroke-width="2.2"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#17242a" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
   }
   s += `<g class="rod" fill="none"><path d="M0 0V${H}" stroke="#17242a" stroke-opacity=".6" stroke-width="4"/><path d="M0 0V${H}" stroke="#fff" stroke-width="2"/></g>`;
   const hue = 'heat' + ++charts, stops = HEAT.map(([t, c]) => `<stop offset="${(t - HEAT[0][0]) / (HEAT.at(-1)[0] - HEAT[0][0])}" stop-color="${c}"/>`).join('');
