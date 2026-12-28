@@ -55,7 +55,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 #alerts span{flex:1}#alerts i{display:block;font-style:normal}
 .temp{display:flex;align-items:flex-end;gap:16px;margin-top:14px}
 .temp strong{font-size:clamp(92px,27vw,120px);line-height:.8;font-weight:600;letter-spacing:-.04em;white-space:nowrap}.temp sup{font-size:.46em;font-weight:700;vertical-align:baseline;position:relative;top:-.72em;margin-left:.02em}
-.temp p{line-height:1.32;margin-bottom:-4px}.temp b{display:block;font-size:21px}
+.temp p{line-height:1.32;margin-bottom:-4px}.temp b,#rate{display:block}.temp b{font-size:21px}
 #say{font-size:clamp(21px,5.7vw,25px);line-height:1.26;font-weight:600;margin-top:18px;max-width:32ch;text-wrap:pretty}
 #note{font-size:14px;margin-top:8px}
 </style>
@@ -67,7 +67,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
     <button id="refresh" aria-label="Refresh the forecast"><svg class="ico" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/></svg></button>
   </div>
   <button id="alerts" hidden><span></span><b id="extra"></b><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
-  <div class="temp" hidden><strong id="t"></strong><p><b id="cond"></b><span id="feels"></span><br><span id="hilo"></span></p></div>
+  <div class="temp" hidden><strong id="t"></strong><p><b id="cond"></b><span id="rate"></span><span id="feels"></span><br><span id="hilo"></span></p></div>
   <p id="say" aria-live="polite"></p>
   <p id="note" hidden></p>
 </header>
@@ -139,7 +139,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 .dot{transform:translate(var(--x),var(--y))}
 .tag{transform:translate(var(--dx),-25px)}.held .tag{transform:translate(var(--dx),var(--lift))} /* higher while touched, to clear the finger */
 .hrs{position:relative;display:grid;line-height:1.25;padding-top:4px;text-align:center}.hrs .wx{margin:0 auto 2px}
-.hrs small{display:block;font-size:13px;color:var(--soft);white-space:nowrap}.hrs b{display:block;font-size:18px}.hrs em{font-style:normal;font-size:14px;font-weight:600;color:var(--rain)}
+.hrs small{display:block;font-size:13px;color:var(--soft);white-space:nowrap}.hrs b{display:block;font-size:18px}.hrs em{display:block;font-style:normal;font-size:14px;color:var(--rain)}.hrs i{font-style:normal;font-size:14px;font-weight:700;color:var(--rain)}
 </style>
 
 <style>
@@ -242,6 +242,17 @@ const unit = f => app.metric ? (f - 32) / 1.8 : f, degs = v => String(Math.round
 const STATES = Object.fromEntries('Alabama AL,Alaska AK,Arizona AZ,Arkansas AR,California CA,Colorado CO,Connecticut CT,Delaware DE,District of Columbia DC,Florida FL,Georgia GA,Hawaii HI,Idaho ID,Illinois IL,Indiana IN,Iowa IA,Kansas KS,Kentucky KY,Louisiana LA,Maine ME,Maryland MD,Massachusetts MA,Michigan MI,Minnesota MN,Mississippi MS,Missouri MO,Montana MT,Nebraska NE,Nevada NV,New Hampshire NH,New Jersey NJ,New Mexico NM,New York NY,North Carolina NC,North Dakota ND,Ohio OH,Oklahoma OK,Oregon OR,Pennsylvania PA,Puerto Rico PR,Rhode Island RI,South Carolina SC,South Dakota SD,Tennessee TN,Texas TX,Utah UT,Vermont VT,Virginia VA,Washington WA,West Virginia WV,Wisconsin WI,Wyoming WY'.split(',').map(s => [s.slice(0, -3), s.slice(-2)]));
 const placeName = p => [p.name, (p.cc === 'US' && STATES[p.region]) || (p.cc === 'US' ? p.region : { GB: 'UK', AE: 'UAE' }[p.cc] || p.country || p.region)].filter(Boolean).join(', ');
 const speed = v => Math.round(app.metric ? v * 1.609 : v) + (app.metric ? ' km/h' : ' mph');
+/* The service's own words can mislead: rain with a few flakes in it comes back as "snow", and a third of an inch of snow
+   an hour as "heavy". So the kind and strength come from the amounts, both in inches an hour. It counts snow as 7 times its water. */
+function judge(code, water, snow, temp) {
+  const melted = Math.min(water, snow / 7), share = water > 0 ? melted / water : 0, liquid = { rain: water, snow: 0 };
+  if (code < 51 || code >= 95 || !water || [56, 57, 66, 67].includes(code)) return { code, ...(share > .6 ? { rain: 0, snow } : liquid) };
+  if (share > .6) return { code: melted >= .1 ? 75 : melted >= .04 ? 73 : 71, rain: 0, snow };
+  if (share > .35) return { code: 68, rain: water - melted, snow };
+  if (temp < 31.5) return { code: water > .1 ? 67 : 66, ...liquid }; // rain onto a freezing street
+  const shower = code >= 80 && code <= 82;
+  return { code: water > .3 ? (shower ? 82 : 65) : water > .1 ? (shower ? 81 : 63) : shower ? 80 : water >= .05 ? 61 : water >= .02 ? 53 : 51, ...liquid };
+}
 const depth = v => app.metric ? (v * 25.4 < 1 ? (v * 25.4).toFixed(1) : Math.round(v * 25.4)) + ' mm' : (v < 1 ? v.toFixed(2) : v.toFixed(1)) + ' in';
 const snowDepth = v => app.metric ? (v * 2.54).toFixed(v < 4 ? 1 : 0) + ' cm' : v.toFixed(1) + ' in';
 const clock = ms => { const d = new Date(ms), h = d.getUTCHours(), m = d.getUTCMinutes(); return (h % 12 || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? ' AM' : ' PM'); };
@@ -251,7 +262,7 @@ const compass = d => ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SS
 const dayTag = ms => { const n = nowMs(), d = dateOf(ms); return d === dateOf(n) ? '' : d === dateOf(n + 24 * HOUR) ? ' tomorrow' : ' ' + weekday(ms, 'long'); };
 // "5 AM to 11 PM", "10 PM to 3 AM tomorrow". Midnight counts as the end of the day before it.
 const spanText = (a, b) => { const ta = dayTag(a), tb = dayTag(b - 1); return hourWord(a) + (ta === tb ? '' : ta) + ' to ' + hourWord(b) + tb; };
-const CODE = { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Cloudy', 45: 'Fog', 48: 'Icy fog', 51: 'Light drizzle', 53: 'Drizzle', 55: 'Heavy drizzle', 56: 'Freezing drizzle', 57: 'Freezing drizzle', 61: 'Light rain', 63: 'Rain', 65: 'Heavy rain', 66: 'Freezing rain', 67: 'Freezing rain', 71: 'Light snow', 73: 'Snow', 75: 'Heavy snow', 77: 'Snow grains', 80: 'Light showers', 81: 'Showers', 82: 'Heavy showers', 85: 'Snow showers', 86: 'Heavy snow showers', 95: 'Thunderstorms', 96: 'Thunderstorms, hail', 99: 'Thunderstorms, hail' };
+const CODE = { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Cloudy', 45: 'Fog', 48: 'Icy fog', 51: 'Light drizzle', 53: 'Drizzle', 55: 'Heavy drizzle', 56: 'Freezing drizzle', 57: 'Freezing drizzle', 61: 'Light rain', 63: 'Rain', 65: 'Heavy rain', 66: 'Freezing rain', 67: 'Freezing rain', 68: 'Rain and snow', 71: 'Light snow', 73: 'Snow', 75: 'Heavy snow', 77: 'Snow grains', 80: 'Light showers', 81: 'Showers', 82: 'Heavy showers', 85: 'Snow showers', 86: 'Heavy snow showers', 95: 'Thunderstorms', 96: 'Thunderstorms, hail', 99: 'Thunderstorms, hail' };
 
 /* ---------- sky colours: [night, dawn, day, dusk] ---------- */
 const SKY = {
@@ -260,7 +271,7 @@ const SKY = {
   rain: ['#2b3a46', '#8797a2', '#8ea3b0', '#5c6a76'], pour: ['#22303b', '#50616d', '#536a79', '#46555f'],
   snow: ['#465160', '#acb7c3', '#c6d4dd', '#9fabb7'], storm: ['#252838', '#535365', '#566172', '#474558'],
 };
-const cover = c => c >= 95 ? 'storm' : c >= 85 || (c >= 71 && c <= 77) ? 'snow' : [55, 57, 63, 65, 67, 81, 82].includes(c) ? 'pour' : c >= 51 ? 'rain' : c >= 45 ? 'fog' : c === 3 ? 'over' : c === 2 ? 'part' : 'clear';
+const cover = c => c >= 95 ? 'storm' : c >= 85 || (c >= 71 && c <= 77) ? 'snow' : [57, 65, 67, 82].includes(c) ? 'pour' : c >= 51 ? 'rain' : c >= 45 ? 'fog' : c === 3 ? 'over' : c === 2 ? 'part' : 'clear';
 function phase(ms) { // 0 night, 1 dawn, 2 day, 3 dusk
   const d = app.days.get(dateOf(ms)); if (!d) return 2;
   const m = 45 * MIN, lit = d.set - d.rise; if (lit < MIN) return 0; if (lit >= 24 * HOUR) return 2; // the polar night and the midnight sun
@@ -274,7 +285,7 @@ const inkOn = c => lum(c) > .211 ? '#10222b' : '#ffffff';
 /* ---------- loading ---------- */
 const forecastURL = p => 'https://api.open-meteo.com/v1/forecast?latitude=' + p.lat.toFixed(2) + '&longitude=' + p.lon.toFixed(2)
   + '&timezone=auto&forecast_days=10&forecast_minutely_15=16&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch'
-  + '&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m'
+  + '&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,snowfall,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m'
   + '&minutely_15=precipitation'
   + '&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,snowfall,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m'
   + '&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum,snowfall_sum,precipitation_probability_max,wind_gusts_10m_max';
@@ -319,7 +330,11 @@ function use(fc, alerts, at) {
   // Open-Meteo gives rain, chance, gusts and code for the hour BEFORE each time, so take them from the next entry.
   const next = (a, i) => a[i + 1] ?? a[i] ?? 0;
   app.hours = h.time.map((t, i) => ({ ms: local(t), temp: h.temperature_2m[i], feels: h.apparent_temperature[i], chance: next(h.precipitation_probability, i), amt: next(h.precipitation, i), snow: next(h.snowfall, i), code: next(h.weather_code, i), gust: next(h.wind_gusts_10m, i), wind: h.wind_speed_10m[i], dir: h.wind_direction_10m[i] })).filter(x => x.temp != null);
-  app.days = new Map(d.time.map((t, i) => [t, { ms: local(t + 'T00:00'), rise: local(d.sunrise[i]), set: local(d.sunset[i]), hi: d.temperature_2m_max[i], lo: d.temperature_2m_min[i], uv: d.uv_index_max[i] ?? 0, rain: d.precipitation_sum[i] ?? 0, snow: d.snowfall_sum[i] ?? 0, chance: d.precipitation_probability_max[i] ?? 0, gust: d.wind_gusts_10m_max[i] ?? 0, hours: app.hours.filter(x => dateOf(x.ms) === t) }]));
+  const c = fc.current, per = 3600 / (c.interval || 900), hour = app.hours.findLast(x => x.ms <= local(c.time)), water = c.precipitation * per; // the last few minutes, as an hourly rate
+  app.now = judge(c.weather_code, water, c.snowfall != null ? c.snowfall * per : hour?.amt ? water * hour.snow / hour.amt : 0, c.temperature_2m);
+  for (const x of app.hours) Object.assign(x, judge(x.code, x.amt, x.snow, x.temp));
+  app.days = new Map(d.time.map((t, i) => [t, { ms: local(t + 'T00:00'), rise: local(d.sunrise[i]), set: local(d.sunset[i]), hi: d.temperature_2m_max[i], lo: d.temperature_2m_min[i], uv: d.uv_index_max[i] ?? 0, water: d.precipitation_sum[i] ?? 0, chance: d.precipitation_probability_max[i] ?? 0, gust: d.wind_gusts_10m_max[i] ?? 0, hours: app.hours.filter(x => dateOf(x.ms) === t) }]));
+  for (const day of app.days.values()) Object.assign(day, sumOf(day.hours));
   render();
   radar.start();
 }
@@ -335,10 +350,18 @@ function showProblem(why) { // there's nothing to fall back on, but the radar co
 }
 
 /* ---------- the one-line forecast ---------- */
+const sumOf = hs => hs.reduce((a, h) => ({ rain: a.rain + h.rain, snow: a.snow + h.snow }), { rain: 0, snow: 0 });
+function between(from, to) { // rain and snow due in a stretch of time, with part hours counted in part
+  return sumOf(app.hours.map(h => { const part = clamp((Math.min(to, h.ms + HOUR) - Math.max(from, h.ms)) / HOUR, 0, 1); return { rain: h.rain * part, snow: h.snow * part }; }));
+}
+const tidy = n => n.toFixed(1).replace(/\.0$/, '');
+const roughRain = v => app.metric ? (v * 25.4 < 1 ? 'under 1 mm' : Math.round(v * 25.4) + ' mm') : v < .095 ? 'under 0.1 in' : tidy(v) + ' in', roughSnow = v => app.metric ? tidy(v * 2.54) + ' cm' : tidy(v) + ' in';
+const rough = ({ rain, snow }) => snow >= .1 && rain >= .05 ? `${roughRain(rain)} of rain and ${roughSnow(snow)} of snow` : snow >= .1 ? roughSnow(snow) : rain >= .01 ? roughRain(rain) : '';
 function kindOf(hs) {
   const has = f => hs.some(h => f(h.code));
   if (has(c => c >= 95)) return 'Thunderstorms';
   if (has(c => [56, 57, 66, 67].includes(c))) return 'Freezing rain';
+  if (has(c => c === 68)) return 'Rain and snow';
   const snow = has(c => cover(c) === 'snow'), rain = has(c => (c >= 51 && c <= 65) || (c >= 80 && c <= 82));
   return snow && rain ? 'Rain and snow' : snow ? 'Snow' : has(c => c >= 61 && c <= 65) ? 'Rain' : has(c => c >= 80) ? 'Showers' : 'Drizzle';
 }
@@ -361,15 +384,17 @@ function summary() {
     let later = spells.filter(s => s.to > end + HOUR);
     if (later[0] && later[0].from <= end) { end = later[0].to; if (later[0].runsOn) end = Infinity; later = later.slice(1); }
     if (first?.runsOn && first.from <= now && end >= first.to) end = Infinity;
-    const code = app.fc.current.weather_code, kind = kindOf(code >= 51 ? [{ code }] : hs.slice(0, 2).filter(h => h.amt >= .003).concat(first && first.from <= now ? first.hours : []));
+    const code = app.now.code, kind = kindOf(code >= 51 ? [{ code }] : hs.slice(0, 2).filter(h => h.amt >= .003).concat(first && first.from <= now ? first.hours : []));
     line = end === Infinity ? `${kind} for the next 24 hours` : `${kind} until about ${hourWord(end)}${dayTag(end - 1)}`;
+    const more = rough(between(now, Math.min(end, now + 24 * HOUR))); if (more) line += /and/.test(more) ? `, with ${more} to come` : `, with ${more} more to come`;
     if (later[0]) line += kindOf(later[0].hours) === kind ? `, then again ${stretch(later[0])}` : `, then ${name(later[0]).toLowerCase()} ${stretch(later[0])}`;
   } else if (first) {
     const drop = first.from <= now ? soon.find(x => x.p > 0) : null, s = drop ? { ...first, from: Math.ceil((drop.ms - 15 * MIN) / (15 * MIN)) * 15 * MIN } : first;
     line = s.from <= now && !drop ? `${name(first)} on and off until ${hourWord(first.to)}${dayTag(first.to - 1)}` : `${name(first)} ${stretch(s)}`;
+    const due = rough(sumOf(first.hours)); if (due && !/^Chance/.test(line)) line += `, about ${due}`.replace('about under', 'under');
     if (spells[1]) line += `, and again ${stretch(spells[1])}`;
   } else {
-    const wet = [...app.days.values()].find(d => d.ms > now && d.rain >= .04 && d.chance >= 50);
+    const wet = [...app.days.values()].find(d => d.ms > now && d.water >= .04 && d.chance >= 50);
     line = wet && wet.ms - now > 24 * HOUR ? `Dry until ${weekday(wet.ms, 'long')}` : 'Dry for the next 24 hours';
   }
   const top = (f, sign = 1) => hs.reduce((a, h) => sign * f(h) > sign * f(a) ? h : a);
@@ -382,7 +407,7 @@ function summary() {
   return line + '. ' + second;
 }
 function dayWord(d) {
-  if (d.rain >= .02) { const wet = d.hours.filter(h => h.amt >= .005), k = kindOf(wet.length ? wet : d.hours); return d.chance >= 50 ? k : k === 'Freezing rain' ? 'Maybe ice' : d.snow >= .1 ? 'Maybe snow' : 'Maybe rain'; }
+  if (d.water >= .02) { const wet = d.hours.filter(h => h.amt >= .005), k = kindOf(wet.length ? wet : d.hours); return d.chance >= 50 ? k : k === 'Freezing rain' ? 'Maybe ice' : d.snow >= .1 ? 'Maybe snow' : 'Maybe rain'; }
   const trace = d.hours.filter(h => h.code >= 51 && h.chance >= 30); // too little to measure, but a dusting of snow still counts
   if (trace.length) { const k = kindOf(trace), sure = d.chance >= 50; return k === 'Thunderstorms' ? k : k === 'Freezing rain' ? 'Maybe ice' : /now/.test(k) ? (sure ? 'Light snow' : 'Maybe snow') : sure ? 'Drizzle' : 'Maybe rain'; }
   const lit = d.hours.filter(h => phase(h.ms + HOUR / 2) === 2), share = (...k) => lit.filter(h => k.includes(cover(h.code))).length / (lit.length || 1);
@@ -402,10 +427,10 @@ function icon(kind, night) {
 }
 function pictureOf(hs) { // one icon for a few hours: the wettest weather in them, or else the sky at the start
   const codes = hs.map(h => h.code), is = (...k) => codes.some(c => k.includes(cover(c)));
-  if (!codes.some(c => c >= 51)) return cover(codes[0]);
+  if (!codes.some(c => c >= 51)) return cover(codes[0]); // two drops for light, three for steady, four for heavy
   if (is('storm')) return 'storm';
-  const rain = codes.some(c => (c >= 51 && c <= 67) || (c >= 80 && c <= 82)); if (codes.some(c => [56, 57, 66, 67].includes(c)) || (rain && is('snow'))) return 'ice';
-  return is('snow') ? 'snow' : is('pour') ? 'pour' : codes.some(c => c >= 61) ? 'rain' : 'drizzle';
+  const rain = codes.some(c => (c >= 51 && c <= 67) || (c >= 80 && c <= 82)); if (codes.some(c => [56, 57, 66, 67, 68].includes(c)) || (rain && is('snow'))) return 'ice';
+  return is('snow') ? 'snow' : is('pour') ? 'pour' : codes.some(c => c === 63 || c === 81) ? 'rain' : 'drizzle';
 }
 const DAY_PICTURE = { Sunny: 'clear', 'Partly sunny': 'part', Cloudy: 'over', Fog: 'fog', Thunderstorms: 'storm', 'Freezing rain': 'ice', 'Maybe ice': 'ice', 'Rain and snow': 'ice', Snow: 'snow', 'Light snow': 'snow', 'Maybe snow': 'snow', Drizzle: 'drizzle', 'Maybe rain': 'drizzle' };
 
@@ -469,15 +494,16 @@ function landscape(box, hs, label, readEl) {
   const hue = 'heat' + ++charts, stops = HEAT.map(([t, c]) => `<stop offset="${(t - HEAT[0][0]) / (HEAT.at(-1)[0] - HEAT[0][0])}" stop-color="${c}"/>`).join('');
   s += `<linearGradient id="${hue}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${yOf(unit(HEAT[0][0]))}" y2="${yOf(unit(HEAT.at(-1)[0]))}">${stops}</linearGradient>`; // pinned to the scale, so a color always means the same temperature
   s += `<g fill="none"><path d="${line}" stroke="#fff" stroke-width="7.4"/><path d="${line}" stroke="url(#${hue})" stroke-width="4"/></g>`; // white edge, so every color shows by day and by night
-  const wide = Math.max(...hs.map(h => deg(h.temp).length)) > 3 ? 42 : 38, step = [1, 2, 3, 4].find(q => q * w >= wide) || 6, cells = [];
-  for (let i = 0; i < n && mid(i) < W - 14; i += step) { const g = hs.slice(i, i + step), c = Math.max(...g.map(h => h.chance)); cells.push(`<div>${icon(pictureOf(g), !sunUp(hs[i].ms))}<small>${clock(hs[i].ms)}</small><b>${deg(hs[i].temp)}</b><em>${c >= 10 ? Math.round(c) + '%' : ''}</em></div>`); }
+  const wide = Math.max(...hs.map(h => deg(h.temp).length)) > 3 ? 42 : 38, step = [1, 2, 3, 4].find(q => q * w >= wide) || 6, cells = [], soaked = n && hs.some(h => h.rain >= .005 || h.snow >= .05);
+  const short = ({ rain, snow }) => snow >= .05 && snow / 7 >= rain ? (app.metric ? tidy(snow * 2.54) + ' cm' : tidy(snow) + '"') : rain < .005 ? '' : app.metric ? (rain * 25.4 < 1 ? (rain * 25.4).toFixed(1) : Math.round(rain * 25.4)) + ' mm' : (rain < 1 ? rain.toFixed(2) : rain.toFixed(1)) + '"';
+  for (let i = 0; i < n && mid(i) < W - 14; i += step) { const g = hs.slice(i, i + step), c = Math.max(...g.map(h => h.chance)); cells.push(`<div>${icon(pictureOf(g), !sunUp(hs[i].ms))}<small>${clock(hs[i].ms)}</small><b>${deg(hs[i].temp)}</b><em>${c >= 10 ? Math.round(c) + '%' : ''}</em>${soaked ? `<i>${short(sumOf(g))}</i>` : ''}</div>`); }
   const land = make('div', { className: 'land', tabIndex: 0 });
   land.innerHTML = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><svg width="${W}" height="${H}">${s}</svg><g class="axis">${axis}</g><g class="dot"><circle r="7" stroke="#fff" stroke-width="3"/><g class="tag"><rect y="-12" height="24" rx="4" fill="#fff" stroke="#17242a" stroke-opacity=".6"/><text y="5.6" text-anchor="middle" fill="#17242a" font-size="16" font-weight="700"></text></g></g></svg><div class="hrs" style="grid-template-columns:repeat(${cells.length},${(step * w).toFixed(2)}px);left:${(-(step - 1) / 2 * w).toFixed(2)}px" aria-hidden="true">${cells.join('')}</div>`;
 
   /* the dot rests on the current hour, and follows a finger, a mouse or the arrow keys */
   const nowI = hs.findIndex(h => h.ms <= nowMs() && nowMs() < h.ms + HOUR), [dot, ball, plate, num] = ['.dot', '.dot circle', '.tag rect', '.tag text'].map(q => land.querySelector(q)), still = readEl.textContent;
   const when = i => i === nowI ? 'Now' : `${dayTag(hs[i].ms) ? weekday(hs[i].ms) + ' ' : ''}${clock(hs[i].ms)}`;
-  const words = h => `${deg(h.temp)}, feels like ${deg(h.feels)}. ` + (h.amt >= .005 ? `${CODE[h.code] || 'Rain'}, ${h.snow > .01 ? snowDepth(h.snow) : depth(h.amt)}, ${Math.round(h.chance)}% chance.` : `${CODE[h.code] || ''}${h.chance >= 10 ? `, ${Math.round(h.chance)}% chance of rain` : ''}.`) + ` Wind ${compass(h.dir)} ${speed(h.wind)}, gusts ${Math.round(app.metric ? h.gust * 1.609 : h.gust)}.`;
+  const words = h => `${deg(h.temp)}, feels like ${deg(h.feels)}. ` + (h.amt >= .005 ? `${CODE[h.code] || 'Rain'}, ${h.snow >= .05 && h.rain >= .01 ? `${depth(h.rain)} of rain and ${snowDepth(h.snow)} of snow` : h.snow >= .05 ? snowDepth(h.snow) : depth(h.amt)}, ${Math.round(h.chance)}% chance.` : `${CODE[h.code] || ''}${h.chance >= 10 ? `, ${Math.round(h.chance)}% chance of rain` : ''}.`) + ` Wind ${compass(h.dir)} ${speed(h.wind)}, gusts ${Math.round(app.metric ? h.gust * 1.609 : h.gust)}.`;
   const say = i => readEl.replaceChildren(make('b', { textContent: when(i) }), ' ' + words(hs[i]));
   let at = 0, moved = false, from = null;
   const put = i => {
@@ -523,7 +549,7 @@ function scene(h) { // the header is the sky right now
 function render() {
   const now = nowMs(), c = app.fc.current, today = app.days.get(dateOf(now)), hs = app.hours.filter(h => h.ms + HOUR > now).slice(0, 24), h0 = hs[0];
   if (!h0) return;
-  const stale = !app.saved && Date.now() - app.at > 90 * MIN, nowCode = stale ? h0.code : c.weather_code, sky = SKY[cover(nowCode)][phase(now)], root = document.documentElement;
+  const stale = !app.saved && Date.now() - app.at > 90 * MIN, nowCode = stale ? h0.code : app.now.code, sky = SKY[cover(nowCode)][phase(now)], root = document.documentElement;
   if (!stale) Object.assign(h0, { temp: c.temperature_2m, feels: c.apparent_temperature }); // so the chart agrees with the big number
   root.style.setProperty('--sky', sky); root.style.setProperty('--on', inkOn(sky)); document.querySelector('meta[name=theme-color]').content = sky;
   if (app.saved) $('place').textContent = placeName(app.place); else showPlace();
@@ -532,12 +558,13 @@ function render() {
   $('refresh').hidden = !!app.saved;
   $('t').innerHTML = deg(stale ? h0.temp : c.temperature_2m).replace('°', '<sup>°</sup>');
   const day = phase(now) !== 0; $('cond').textContent = nowCode === 0 && day ? 'Sunny' : nowCode === 1 && day ? 'Mostly sunny' : CODE[nowCode] || '';
+  const falling = stale ? h0 : app.now, pace = falling.snow >= .1 ? snowDepth(falling.snow) : falling.rain >= .01 ? depth(falling.rain) : ''; $('rate').textContent = nowCode >= 51 && pace ? pace + (nowCode === 68 && falling.snow >= .1 ? ' of snow' : '') + ' an hour' : '';
   $('feels').textContent = 'Feels like ' + deg(stale ? h0.feels : c.apparent_temperature);
   $('hilo').textContent = today ? `High ${deg(today.hi)}, low ${deg(today.lo)}` : '';
   document.querySelector('.temp').hidden = false;
   $('say').textContent = summary();
   notices();
-  scene({ ...h0, code: nowCode, amt: Math.max(cover(nowCode) === 'rain' || cover(nowCode) === 'pour' ? .05 : 0, h0.amt) });
+  scene({ ...h0, code: nowCode, snow: falling.snow, amt: Math.max(cover(nowCode) === 'rain' || cover(nowCode) === 'pour' ? .05 : 0, h0.amt) });
 
   $('days').hidden = $('facts').hidden = false;
 
@@ -547,7 +574,7 @@ function render() {
     const isToday = d === today, date = new Date(d.ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
     const row = make('details', { className: 'day' }), sum = make('summary');
     sum.append(make('span', {}, make('b', { textContent: isToday ? 'Today' : weekday(d.ms) }), make('small', { textContent: date })));
-    const word = dayWord(d), wet = d.rain >= .02 || !/unny|loudy|Fog/.test(word), chance = d.chance >= 10 ? Math.round(d.chance) + '%' : '', amount = d.snow >= .1 ? snowDepth(d.snow) : d.rain >= .02 ? depth(d.rain) : '';
+    const word = dayWord(d), wet = d.water >= .02 || !/unny|loudy|Fog/.test(word), chance = d.chance >= 10 ? Math.round(d.chance) + '%' : '', parts = [d.rain >= .02 && depth(d.rain), d.snow >= .1 && snowDepth(d.snow)], amount = parts[0] && parts[1] ? `${parts[0]} rain, ${parts[1]} snow` : parts[0] || parts[1] || '';
     sum.insertAdjacentHTML('beforeend', icon(DAY_PICTURE[word] || 'rain'));
     sum.append(make('span', {}, make('b', { textContent: word }), make('small', { className: wet ? 'wet' : '', textContent: [chance, amount].filter(Boolean).join(', ') })));
     sum.append(make('span', { className: 'hi', textContent: deg(d.hi) }), make('span', { className: 'lo', textContent: deg(d.lo) }));
