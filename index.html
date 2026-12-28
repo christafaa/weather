@@ -195,7 +195,9 @@ dialog article+article{border-top:1px solid var(--line);margin-top:22px}
      Alerts           api.weather.gov             US only
      Radar, past hour opengeo.ncep.noaa.gov       National Weather Service, US only
      Radar, ahead     mesonet.agron.iastate.edu   NOAA's HRRR model, about 18 hours
-     Map              tiles.openfreemap.org                                          */
+     Map              tiles.openfreemap.org
+   outside-us.json is the rest of the world as one shape, cut from Census Bureau and Natural Earth
+   borders (both public domain). The radar map uses it to fade everything that isn't the US.     */
 {
 /* ---------- things you might want to change ---------- */
 const HOME = { name: 'Hoboken', region: 'New Jersey', cc: 'US', lat: 40.744, lon: -74.032 };
@@ -601,6 +603,17 @@ const radar = (() => {
   const region = ({ lat, lon }) => lat > 23 && lat < 50.5 && lon > -126 && lon < -65 ? 'conus' : lat > 50 && lat < 72 && lon > -172 && lon < -129 ? 'alaska' : lat > 17 && lat < 24 && lon > -162 && lon < -153 ? 'hawaii' : lat > 16 && lat < 20 && lon > -69 && lon < -63 ? 'carib' : '';
 
   const still = url => { const b = app.saved.radar.box; return { type: 'image', url, coordinates: [[b[0], b[3]], [b[2], b[3]], [b[2], b[1]], [b[0], b[1]]] }; };
+  const EDGES = { conus: [-127, 23, -65, 50.5], alaska: [-178, 51, -129.5, 71.6], hawaii: [-163, 16.5, -152, 24.5], carib: [-71, 14.5, -61.5, 21.5] };
+  let outside = null; // everywhere that isn't the US, as one shape
+  const inUS = () => app.place.cc === 'US', veil = () => inUS() ? 'visible' : 'none', rank = ['coalesce', ['get', 'rank'], 20];
+  const towns = () => ['all', ['in', ['get', 'class'], ['literal', ['city', 'town', 'village']]], ['step', ['zoom'], ['<=', rank, 4], 5.6, ['<=', rank, 6], 6.8, ['<=', rank, 8], 8, true], ...(outside && inUS() ? [['!', ['within', outside]]] : [])];
+  function fence(at, z) { // the map stops at the US: zoomed right out, the whole country fits and there is nowhere else to go
+    const b = EDGES[region(app.place)], { clientWidth: w, clientHeight: h } = $('gl'); if (!b || !w || !h) return { center: at, zoom: clamp(z, 1, 11) };
+    const M = maplibregl.MercatorCoordinate, a = M.fromLngLat([b[0], b[3]]), c = M.fromLngLat([b[2], b[1]]), p = M.fromLngLat(at);
+    z = clamp(z, Math.log2(Math.min(w / (c.x - a.x), h / (c.y - a.y)) / 512), 11); const s = 1024 * 2 ** z;
+    const hold = (v, lo, hi, half) => { const e = Math.min((hi - lo) / 2, 2 * half * half / (hi - lo)); return clamp(v, lo + e, hi - e); }, x = hold(p.x, a.x, c.x, w / s), y = hold(p.y, a.y, c.y, h / s);
+    return { center: x === p.x && y === p.y ? at : new M(x, y).toLngLat(), zoom: z };
+  }
   async function listPast() { // the last hour, every 10 minutes
     if (app.saved) return app.saved.radar.past.map(f => ({ t: f.t, src: still(f.url) }));
     const layer = area + '_bref_qcd', wms = `${NWS}/${area}/${layer}/ows?service=WMS`;
@@ -627,16 +640,17 @@ const radar = (() => {
     });
   }
   async function style() { // the preview ships its own small map file, the live app uses OpenFreeMap's tiles
-    const c = ink(), own = app.saved ? await get('map.json', { tries: 1 }) : null, is = (...k) => ['in', ['get', 'class'], ['literal', k]], dry = ['!=', ['get', 'maritime'], 1], rank = ['coalesce', ['get', 'rank'], 20], level = ['coalesce', ['get', 'admin_level'], 99], grow = (a, x, b, y) => ['interpolate', ['linear'], ['zoom'], a, x, b, y];
+    const c = ink(), own = app.saved ? await get('map.json', { tries: 1 }) : null, is = (...k) => ['in', ['get', 'class'], ['literal', k]], dry = ['!=', ['get', 'maritime'], 1], level = ['coalesce', ['get', 'admin_level'], 99], grow = (a, x, b, y) => ['interpolate', ['linear'], ['zoom'], a, x, b, y];
     const L = (id, type, from, more) => own ? { id, type, source: from, ...more } : { id, type, source: 'osm', 'source-layer': from, ...more };
-    return { version: 8, sources: { here: { type: 'geojson', data: here() }, ...(own ? Object.fromEntries(Object.entries(own).map(([k, data]) => [k, { type: 'geojson', data }])) : { osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } }) }, layers: [
+    return { version: 8, sources: { here: { type: 'geojson', data: here() }, ...(own ? Object.fromEntries(Object.entries(own).map(([k, data]) => [k, { type: 'geojson', data }])) : { osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' }, outside: { type: 'geojson', data: outside || { type: 'FeatureCollection', features: [] } } }) }, layers: [
       { id: 'back', type: 'background', paint: { 'background-color': own ? c.water : c.land } },
       own ? L('land', 'fill', 'land', { paint: { 'fill-color': c.land } }) : L('water', 'fill', 'water', { paint: { 'fill-color': c.water } }),
       ...(own ? [] : [L('street', 'line', 'transportation', { minzoom: 9.5, filter: is('primary', 'secondary'), paint: { 'line-color': c.road, 'line-width': grow(9.5, .6, 13, 3) } })]),
       L('road', 'line', 'transportation', { minzoom: 5, filter: is('motorway', 'trunk'), paint: { 'line-color': c.road, 'line-width': grow(5, .7, 11, 3.5) } }),
       L('county', 'line', 'boundary', { minzoom: 7.4, filter: ['all', ['==', level, 6], dry], paint: { 'line-color': c.line, 'line-width': .7, 'line-opacity': .6 } }),
       L('state', 'line', 'boundary', { filter: ['all', ['<=', level, 4], dry], paint: { 'line-color': c.line, 'line-width': grow(4, .8, 9, 2) } }),
-      L('town', 'symbol', 'place', { filter: ['all', is('city', 'town', 'village'), ['step', ['zoom'], ['<=', rank, 4], 5.6, ['<=', rank, 6], 6.8, ['<=', rank, 8], 8, true]], layout: { 'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']], 'text-font': ['Overpass Semibold'], 'text-size': grow(5, 12.5, 10, 16), 'symbol-sort-key': rank, 'text-padding': 5, 'text-max-width': 7, 'text-variable-anchor': ['center', 'top', 'bottom', 'left', 'right'], 'text-radial-offset': .9 }, paint: { 'text-color': c.text, 'text-halo-color': c.halo, 'text-halo-width': 1.6 } }),
+      ...(own ? [] : [{ id: 'outside', type: 'fill', source: 'outside', layout: { visibility: veil() }, paint: { 'fill-color': c.water, 'fill-opacity': grow(8, .8, 9.5, 0) } }]), // other countries fade back, and lose their names
+      L('town', 'symbol', 'place', { filter: towns(), layout: { 'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']], 'text-font': ['Overpass Semibold'], 'text-size': grow(5, 12.5, 10, 16), 'symbol-sort-key': rank, 'text-padding': 5, 'text-max-width': 7, 'text-variable-anchor': ['center', 'top', 'bottom', 'left', 'right'], 'text-radial-offset': .9 }, paint: { 'text-color': c.text, 'text-halo-color': c.halo, 'text-halo-width': 1.6 } }),
       { id: 'here', type: 'symbol', source: 'here', layout: { 'text-field': 'O', 'text-font': ['Overpass Semibold'], 'text-size': 20, 'text-allow-overlap': true }, paint: { 'text-opacity': 0 } }, // invisible, holds the pin's space
     ] };
   }
@@ -700,11 +714,11 @@ const radar = (() => {
     try {
       area = app.saved ? 'saved' : region(app.place);
       const early = area ? listPast() : null; early?.catch(() => {}); // ask for radar times while the map library loads
-      await Promise.all([loadLib(), document.fonts.load('600 16px "Overpass Semibold"')]);
+      await Promise.all([loadLib(), document.fonts.load('600 16px "Overpass Semibold"'), app.saved || get('outside-us.json', { tries: 1, ms: 6000 }).then(g => { outside = g; }).catch(() => {})]);
       maplibregl.addProtocol('retry', async (req, stopper) => { // the forecast server drops the odd connection, so ask again
         for (let n = 1; ; n++) try { const r = await fetch('https' + req.url.slice(5), { signal: AbortSignal.any([stopper.signal, AbortSignal.timeout(6000)]) }); if (!r.ok) throw new Error('HTTP ' + r.status); return { data: await r.arrayBuffer() }; } catch (e) { if (n > 3 || stopper.signal.aborted) throw e; await wait(300 * n); } });
       const b = app.saved?.radar.box;
-      map = new maplibregl.Map({ container: 'gl', style: await style(), center: center(), zoom: RADAR_ZOOM, minZoom: 3.5, maxZoom: 11, maxBounds: b && [[b[0], b[1]], [b[2], b[3]]], dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false, fadeDuration: 0 });
+      map = new maplibregl.Map({ container: 'gl', style: await style(), center: center(), zoom: RADAR_ZOOM, minZoom: b ? 3.5 : 1, maxZoom: 11, maxBounds: b && [[b[0], b[1]], [b[2], b[3]]], transformConstrain: b ? null : fence, dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false, fadeDuration: 0 });
       map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: app.saved ? 'Map: U.S. Census Bureau, Natural Earth, GeoNames. Radar: NWS, NOAA' : 'Radar: NWS, NOAA, Iowa State' }));
       pin = new maplibregl.Marker({ element: make('div', { className: 'pin' }) }).setLngLat(center()).addTo(map);
       const credit = $('gl').querySelector('.maplibregl-ctrl-attrib'); credit?.classList.remove('maplibregl-compact-show'); credit?.removeAttribute('open');
@@ -730,7 +744,7 @@ const radar = (() => {
   return {
     fail,
     start() { if (started) { if (map && (listed.key !== keyOf(app.place) || (!playing && Date.now() - touched > 2 * MIN && Date.now() - listed.at > 4 * MIN))) refresh().catch(() => frames.length || fail()); return; } started = true; begin(); },
-    move() { turn++; if (map) { clear(); frames = all = []; map.jumpTo({ center: center(), zoom: RADAR_ZOOM }); pin.setLngLat(center()); map.getSource('here')?.setData(here()); $('rs').textContent = 'Loading'; } },
+    move() { turn++; if (map) { clear(); frames = all = []; map.jumpTo({ center: center(), zoom: RADAR_ZOOM }); if (map.getLayer('outside')) { map.setLayoutProperty('outside', 'visibility', veil()); map.setFilter('town', towns()); } pin.setLngLat(center()); map.getSource('here')?.setData(here()); $('rs').textContent = 'Loading'; } },
   };
 })();
 
