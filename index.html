@@ -18,7 +18,7 @@
 :root{color-scheme:light dark;
   --ground:light-dark(#f4f5f1,#161d21); --ink:light-dark(#17242a,#e9eff1); --soft:light-dark(#51616a,#a7b6bd);
   --line:light-dark(#d3d9d5,#303c42); --rain:light-dark(#1660b8,#8ac4f8); --water:light-dark(#ccd9df,#10161a);
-  --day:light-dark(#d3e5f1,#40586a); --night:light-dark(#26334f,#0d1317); --sun:light-dark(#eda200,#ffc63d); --moon:light-dark(#5a6d95,#dbe2f1); --cloud:light-dark(#8d9ba5,#a3b1ba); --flake:light-dark(#4f9bd0,#cfe8fb);
+  --day:light-dark(#f4f5f1,#232d33); --night:light-dark(#d2dae7,#0b1013); --sun:light-dark(#eda200,#ffc63d); --moon:light-dark(#5a6d95,#dbe2f1); --cloud:light-dark(#8d9ba5,#a3b1ba); --flake:light-dark(#4f9bd0,#cfe8fb);
   --red:#c01f2d; --sky:#2b3a46; --on:#fff; --f:"Overpass Semibold",system-ui,sans-serif;
   --l:max(16px,env(safe-area-inset-left)); --r:max(16px,env(safe-area-inset-right))}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -199,7 +199,7 @@ dialog article+article{border-top:1px solid var(--line);margin-top:22px}
 /* ---------- things you might want to change ---------- */
 const HOME = { name: 'Hoboken', region: 'New Jersey', cc: 'US', lat: 40.744, lon: -74.032 };
 const REFRESH_MINUTES = 10;
-const FADE_MINUTES = 120; // the chart's shading starts to change this long before sunrise and sunset, and is done this long after
+const FADE_MINUTES = 90; // the chart's shading starts to change this long before sunrise and sunset, and is done this long after
 const RADAR_ZOOM = 6.4;
 const RADAR_OPACITY = 0.82;
 const SCALE = [0, 100, 20], SCALE_C = [-20, 40, 10]; // bottom, top and step of every temperature chart, in °F and °C
@@ -524,7 +524,7 @@ function landscape(box, hs, label, readEl) {
     const foot = suns.some(([at]) => Math.abs(at - x) < 17) ? 164 : H; // stop short of a sunrise or sunset right beside it
     s += `<path d="M${X(0)} ${foot}V${Math.min(t, 100) - 3}" stroke="#fff" stroke-width="4.6"/><path d="M${X(0)} ${foot}V${Math.min(t, 100) - 2}" stroke="#17242a" stroke-width="2.2"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#17242a" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
   }
-  s += `<g class="rod" fill="none"><path d="M0 0V${H}" stroke="#17242a" stroke-opacity=".6" stroke-width="4"/><path d="M0 0V${H}" stroke="#fff" stroke-width="2"/></g>`;
+  s += `<g class="rod" fill="none"><path d="M0 0V${H}" style="stroke:var(--ink)" stroke-width="2"/></g>`;
   const hue = 'heat' + id, stops = HEAT.map(([t, c]) => `<stop offset="${(t - HEAT[0][0]) / (HEAT.at(-1)[0] - HEAT[0][0])}" stop-color="${c}"/>`).join('');
   s += `<linearGradient id="${hue}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${yOf(unit(HEAT[0][0]))}" y2="${yOf(unit(HEAT.at(-1)[0]))}">${stops}</linearGradient>`; // pinned to the scale, so a color always means the same temperature
   s += `<g fill="none"><path d="${line}" stroke="#fff" stroke-width="7.4"/><path d="${line}" stroke="url(#${hue})" stroke-width="4"/></g>`; // white edge, so every color shows by day and by night
