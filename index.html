@@ -332,7 +332,7 @@ function use(fc, alerts, at) {
   app.hours = h.time.map((t, i) => ({ ms: local(t), temp: h.temperature_2m[i], feels: h.apparent_temperature[i], chance: next(h.precipitation_probability, i), amt: next(h.precipitation, i), snow: next(h.snowfall, i), code: next(h.weather_code, i), gust: next(h.wind_gusts_10m, i), wind: h.wind_speed_10m[i], dir: h.wind_direction_10m[i] })).filter(x => x.temp != null);
   const c = fc.current, per = 3600 / (c.interval || 900), hour = app.hours.findLast(x => x.ms <= local(c.time)), water = c.precipitation * per; // the last few minutes, as an hourly rate
   app.now = judge(c.weather_code, water, c.snowfall != null ? c.snowfall * per : hour?.amt ? water * hour.snow / hour.amt : 0, c.temperature_2m);
-  for (const x of app.hours) Object.assign(x, judge(x.code, x.amt, x.snow, x.temp));
+  app.hours.forEach((x, i) => Object.assign(x, judge(x.code, x.amt, x.snow, (x.temp + (app.hours[i + 1] || x).temp) / 2)));
   app.days = new Map(d.time.map((t, i) => [t, { ms: local(t + 'T00:00'), rise: local(d.sunrise[i]), set: local(d.sunset[i]), hi: d.temperature_2m_max[i], lo: d.temperature_2m_min[i], uv: d.uv_index_max[i] ?? 0, water: d.precipitation_sum[i] ?? 0, chance: d.precipitation_probability_max[i] ?? 0, gust: d.wind_gusts_10m_max[i] ?? 0, hours: app.hours.filter(x => dateOf(x.ms) === t) }]));
   for (const day of app.days.values()) Object.assign(day, sumOf(day.hours));
   render();
@@ -355,44 +355,70 @@ function between(from, to) { // rain and snow due in a stretch of time, with par
   return sumOf(app.hours.map(h => { const part = clamp((Math.min(to, h.ms + HOUR) - Math.max(from, h.ms)) / HOUR, 0, 1); return { rain: h.rain * part, snow: h.snow * part }; }));
 }
 const tidy = n => n.toFixed(1).replace(/\.0$/, '');
-const roughRain = v => app.metric ? (v * 25.4 < 1 ? 'under 1 mm' : Math.round(v * 25.4) + ' mm') : v < .095 ? 'under 0.1 in' : tidy(v) + ' in', roughSnow = v => app.metric ? tidy(v * 2.54) + ' cm' : tidy(v) + ' in';
-const rough = ({ rain, snow }) => snow >= .1 && rain >= .05 ? `${roughRain(rain)} of rain and ${roughSnow(snow)} of snow` : snow >= .1 ? roughSnow(snow) : rain >= .01 ? roughRain(rain) : '';
-function kindOf(hs) {
-  const has = f => hs.some(h => f(h.code));
-  if (has(c => c >= 95)) return 'Thunderstorms';
-  if (has(c => [56, 57, 66, 67].includes(c))) return 'Freezing rain';
-  if (has(c => c === 68)) return 'Rain and snow';
-  const snow = has(c => cover(c) === 'snow'), rain = has(c => (c >= 51 && c <= 65) || (c >= 80 && c <= 82));
-  return snow && rain ? 'Rain and snow' : snow ? 'Snow' : has(c => c >= 61 && c <= 65) ? 'Rain' : has(c => c >= 80) ? 'Showers' : 'Drizzle';
+const roughRain = v => app.metric ? (v * 25.4 < 1 ? 'under 1 mm' : Math.round(v * 25.4) + ' mm') : v < .095 ? 'under 0.1 in' : tidy(v) + ' in', roughSnow = v => app.metric ? (v * 2.54 < .95 ? 'under 1 cm' : tidy(v * 2.54) + ' cm') : v < .095 ? 'under 0.1 in' : tidy(v) + ' in';
+function amountOf(kinds, { rain, snow }) { // "0.7 in", or "0.4 in of rain and 2.1 in of snow" when both fall
+  const white = kinds.includes('snow'), only = kinds.length === 1, s = !white && !kinds.includes('storm') ? '' : snow >= (only ? .01 : .1) ? roughSnow(snow) : '';
+  const r = white && only ? '' : rain >= (s ? .095 : .01) ? roughRain(rain) : '';
+  return r && !white && !s ? r : s && white && only ? s : [r && r + ' of rain', s && s + ' of snow'].filter(Boolean).join(' and ');
+}
+const capital = t => t[0].toUpperCase() + t.slice(1);
+const fallsAs = c => c >= 95 ? ['storm'] : [56, 57, 66, 67].includes(c) ? ['ice'] : c === 68 ? ['rain', 'snow'] : cover(c) === 'snow' ? ['snow'] : c >= 51 ? ['rain'] : [];
+function kindsOf(hs, keep = []) { // all that these hours bring, in the order it arrives, minus a trace of snow in rain or of rain in snow
+  const { rain, snow } = sumOf(hs), trace = k => !keep.includes(k) && (k === 'snow' ? snow < .1 && rain >= .02 : k === 'rain' && rain < .02 && snow >= .1);
+  const out = [...new Set(hs.flatMap(h => fallsAs(h.code)))].filter(k => !trace(k)); return out.length ? out : [snow >= .1 ? 'snow' : 'rain'];
+}
+function named(kinds, hs) { // "drizzle", "rain and snow", "snow, freezing rain and rain"
+  const has = (a, b) => hs.some(h => h.code >= a && h.code <= b), rain = has(61, 65) ? 'rain' : has(80, 82) ? 'showers' : kinds.length > 1 ? 'rain' : 'drizzle';
+  const words = kinds.map(k => ({ rain, ice: 'freezing rain', storm: 'thunderstorms' })[k] || k); return words.length > 2 ? words.slice(0, -1).join(', ') + ' and ' + words.at(-1) : words.join(' and ');
+}
+function kindOf(hs) { // the same in a word or two, for the 10-day list
+  const kinds = kindsOf(hs), has = k => kinds.includes(k);
+  return has('storm') ? 'Thunderstorms' : has('ice') ? (has('snow') ? 'Snow and ice' : 'Freezing rain') : has('snow') && has('rain') ? 'Rain and snow' : capital(named(kinds, hs));
+}
+function phases(hs, keep) { // one part, or two when one kind gives way to another for good: snow, then rain
+  const kinds = kindsOf(hs, keep), falls = hs.map(h => fallsAs(h.code)), last = falls.findLastIndex(a => a.includes(kinds[0])), first = falls.findIndex(a => a.includes(kinds[1]));
+  return kinds.length === 2 && first > 0 && last <= first && last < hs.length - 1 ? [{ kinds: [kinds[0]], hours: hs.slice(0, first) }, { kinds: [kinds[1]], hours: hs.slice(first) }] : [{ kinds, hours: hs }];
 }
 function wetSpells(hs) { // wet hours joined up, ignoring one-hour gaps
   const out = [];
   hs.forEach((h, i) => { if (h.amt < .01) return; const s = out.at(-1); if (s && i - s.last <= 2) { s.last = i; s.hours.push(h); } else out.push({ first: i, last: i, hours: [h] }); });
   return out.map(s => ({ from: hs[s.first].ms, to: hs[s.last].ms + HOUR, hours: s.hours, runsOn: s.last === hs.length - 1 }));
 }
-function summary() {
-  const now = nowMs(), hs = app.hours.filter(h => h.ms + HOUR > now && h.ms < now + 24 * HOUR), q = app.fc.minutely_15;
+function summary(falling) {
+  const now = nowMs(), hs = app.hours.filter(h => h.ms + HOUR > now && h.ms < now + 24 * HOUR), q = app.fc.minutely_15, live = falling.code >= 51;
   if (!hs.length) return '';
+  if (live) hs[0] = { ...hs[0], code: falling.code }; // go by what is falling this minute, not by what was forecast for the hour
   const soon = q ? q.time.map((t, i) => ({ ms: local(t), p: q.precipitation[i] })).filter(x => x.ms > now) : [];
-  const spells = wetSpells(hs), first = spells[0], wetNow = soon.length ? soon[0].p > 0 : hs[0].amt >= .01;
-  const name = s => { const k = kindOf(s.hours); return Math.max(...s.hours.map(h => h.chance)) < 50 ? 'Chance of ' + k.toLowerCase() : k; };
-  const stretch = s => s.runsOn ? `from ${hourWord(s.from)}${dayTag(s.from)} on` : 'from ' + spanText(s.from, s.to);
+  const spells = wetSpells(hs), first = spells[0], wetNow = soon.length ? soon[0].p > 0 : hs[0].amt >= .01, limit = now + 24 * HOUR, last = hs.at(-1).ms + HOUR;
+  const unsure = s => Math.max(...s.hours.map(h => h.chance)) < 50, till = ms => hourWord(ms) + dayTag(ms - 1), name = p => named(p.kinds, p.hours);
+  const stretch = s => s.runsOn ? `from ${till(s.from)} on` : 'from ' + spanText(s.from, s.to);
+  const amount = (p, from, to) => amountOf(p.kinds, between(Math.max(from, now), Math.min(to, limit)));
+  const about = (p, from, to) => { const a = amount(p, from, to); return !a ? '' : /^under/.test(a) ? ', ' + a : ', about ' + a; };
+  const next = (p, from, to, when) => { // "about 3.4 in of snow until 2 AM"
+    const a = amount(p, from, to), n = name(p); return !a || /^under/.test(a) ? `${n} ${when}` : /^(snow|rain|freezing rain)$/.test(n) ? `about ${a} of ${n} ${when}` : `${n} ${when}, about ${a}`;
+  };
+  const again = (s, said) => { // a second spell, after a dry break
+    const p = { kinds: kindsOf(s.hours), hours: s.hours }, when = stretch(s), { rain, snow } = sumOf(s.hours);
+    if (unsure(s)) return name(p) === said ? `, and maybe again ${when}` : `, then a chance of ${name(p)} ${when}`;
+    return name(p) === said ? `, then again ${when}` + (rain >= .25 || snow >= .5 ? about(p, s.from, s.to) : '') : `, then ${next(p, s.from, s.to, when)}`;
+  };
   let line;
   if (wetNow) {
     const dryAt = soon.findIndex((x, i) => x.p === 0 && !(soon[i + 1]?.p > 0));
-    let end = dryAt > 0 ? soon[dryAt].ms - 15 * MIN : first && first.from <= now ? first.to : now + HOUR;
+    let end = dryAt > 0 ? soon[dryAt].ms - 15 * MIN : first && first.from <= now ? first.to : Math.max(hs[0].ms + HOUR, Math.floor((soon.at(-1)?.ms || 0) / HOUR) * HOUR);
     let later = spells.filter(s => s.to > end + HOUR);
     if (later[0] && later[0].from <= end) { end = later[0].to; if (later[0].runsOn) end = Infinity; later = later.slice(1); }
     if (first?.runsOn && first.from <= now && end >= first.to) end = Infinity;
-    const code = app.now.code, kind = kindOf(code >= 51 ? [{ code }] : hs.slice(0, 2).filter(h => h.amt >= .003).concat(first && first.from <= now ? first.hours : []));
-    line = end === Infinity ? `${kind} for the next 24 hours` : `${kind} until about ${hourWord(end)}${dayTag(end - 1)}`;
-    const more = rough(between(now, Math.min(end, now + 24 * HOUR))); if (more) line += /and/.test(more) ? `, with ${more} to come` : `, with ${more} more to come`;
-    if (later[0]) line += kindOf(later[0].hours) === kind ? `, then again ${stretch(later[0])}` : `, then ${name(later[0]).toLowerCase()} ${stretch(later[0])}`;
+    const [a, b] = phases(hs.filter((h, i) => h.ms < end && (h.amt >= .003 || (live && !i))), live ? fallsAs(falling.code) : []), turn = b ? b.hours[0].ms : end;
+    line = capital(name(a)) + (turn === Infinity ? ' for the next 24 hours' : ' until about ' + till(turn));
+    const more = amount(a, now, turn); if (more) line += /^under/.test(more) ? `, with ${more} more` : `, with another ${more}`;
+    if (b) line += ', then ' + next(b, turn, end, end === Infinity ? 'through ' + till(last) : 'until ' + till(end)); else if (later[0]) line += again(later[0], name(a));
   } else if (first) {
-    const drop = first.from <= now ? soon.find(x => x.p > 0) : null, s = drop ? { ...first, from: Math.ceil((drop.ms - 15 * MIN) / (15 * MIN)) * 15 * MIN } : first;
-    line = s.from <= now && !drop ? `${name(first)} on and off until ${hourWord(first.to)}${dayTag(first.to - 1)}` : `${name(first)} ${stretch(s)}`;
-    const due = rough(sumOf(first.hours)); if (due && !/^Chance/.test(line)) line += `, about ${due}`.replace('about under', 'under');
-    if (spells[1]) line += `, and again ${stretch(spells[1])}`;
+    const drop = first.from <= now ? soon.find(x => x.p > 0) : null, from = drop ? Math.ceil((drop.ms - 15 * MIN) / (15 * MIN)) * 15 * MIN : first.from, maybe = unsure(first);
+    let [a, b] = phases(first.hours); if (b && from >= b.hours[0].ms) [a, b] = [b];
+    const turn = b ? b.hours[0].ms : first.to, after = (first.runsOn ? 'through ' : 'until ') + till(first.to);
+    line = capital((maybe ? 'chance of ' : '') + name(a)) + ' ' + (from <= now && !drop ? 'on and off until ' + till(turn) : stretch({ from, to: turn, runsOn: first.runsOn && !b })) + (maybe ? '' : about(a, from, turn));
+    if (b) line += ', then ' + (maybe ? `${name(b)} ${after}` : next(b, turn, first.to, after)); else if (spells[1]) line += again(spells[1], name(a));
   } else {
     const wet = [...app.days.values()].find(d => d.ms > now && d.water >= .04 && d.chance >= 50);
     line = wet && wet.ms - now > 24 * HOUR ? `Dry until ${weekday(wet.ms, 'long')}` : 'Dry for the next 24 hours';
@@ -400,10 +426,10 @@ function summary() {
   const top = (f, sign = 1) => hs.reduce((a, h) => sign * f(h) > sign * f(a) ? h : a);
   const g = top(h => h.gust), cold = top(h => h.feels, -1), hot = top(h => h.feels), warm = top(h => h.temp), low = top(h => h.temp, -1);
   const hr = new Date(now).getUTCHours();
-  const second = g.gust >= 35 ? `Gusts up to ${speed(g.gust)} around ${hourWord(g.ms + HOUR)}${dayTag(g.ms)}.`
-    : cold.feels <= 12 ? `Feels as cold as ${deg(cold.feels)} around ${hourWord(cold.ms)}${dayTag(cold.ms)}.`
-    : hot.feels >= 95 ? `Feels as hot as ${deg(hot.feels)} around ${hourWord(hot.ms)}${dayTag(hot.ms)}.`
-    : hr < 14 ? `High of ${deg(warm.temp)} around ${hourWord(warm.ms)}${dayTag(warm.ms)}.` : `Low of ${deg(low.temp)} around ${hourWord(low.ms)}${dayTag(low.ms)}.`;
+  const second = g.gust >= 35 ? `Gusts up to ${speed(g.gust)} around ${till(g.ms + HOUR)}.`
+    : cold.feels <= 12 ? `Feels as cold as ${deg(cold.feels)} around ${till(cold.ms)}.`
+    : hot.feels >= 95 ? `Feels as hot as ${deg(hot.feels)} around ${till(hot.ms)}.`
+    : hr < 14 ? `High of ${deg(warm.temp)} around ${till(warm.ms)}.` : `Low of ${deg(low.temp)} around ${till(low.ms)}.`;
   return line + '. ' + second;
 }
 function dayWord(d) {
@@ -432,7 +458,7 @@ function pictureOf(hs) { // one icon for a few hours: the wettest weather in the
   const rain = codes.some(c => (c >= 51 && c <= 67) || (c >= 80 && c <= 82)); if (codes.some(c => [56, 57, 66, 67, 68].includes(c)) || (rain && is('snow'))) return 'ice';
   return is('snow') ? 'snow' : is('pour') ? 'pour' : codes.some(c => c === 63 || c === 81) ? 'rain' : 'drizzle';
 }
-const DAY_PICTURE = { Sunny: 'clear', 'Partly sunny': 'part', Cloudy: 'over', Fog: 'fog', Thunderstorms: 'storm', 'Freezing rain': 'ice', 'Maybe ice': 'ice', 'Rain and snow': 'ice', Snow: 'snow', 'Light snow': 'snow', 'Maybe snow': 'snow', Drizzle: 'drizzle', 'Maybe rain': 'drizzle' };
+const DAY_PICTURE = { Sunny: 'clear', 'Partly sunny': 'part', Cloudy: 'over', Fog: 'fog', Thunderstorms: 'storm', 'Freezing rain': 'ice', 'Maybe ice': 'ice', 'Rain and snow': 'ice', 'Snow and ice': 'ice', Snow: 'snow', 'Light snow': 'snow', 'Maybe snow': 'snow', Drizzle: 'drizzle', 'Maybe rain': 'drizzle' };
 
 /* ---------- the temperature chart: a line colored by temperature, over plain day and night ---------- */
 function heat(f) { // the color of one temperature
@@ -562,7 +588,7 @@ function render() {
   $('feels').textContent = 'Feels like ' + deg(stale ? h0.feels : c.apparent_temperature);
   $('hilo').textContent = today ? `High ${deg(today.hi)}, low ${deg(today.lo)}` : '';
   document.querySelector('.temp').hidden = false;
-  $('say').textContent = summary();
+  $('say').textContent = summary(falling);
   notices();
   scene({ ...h0, code: nowCode, snow: falling.snow, amt: Math.max(cover(nowCode) === 'rain' || cover(nowCode) === 'pour' ? .05 : 0, h0.amt) });
 
@@ -574,7 +600,7 @@ function render() {
     const isToday = d === today, date = new Date(d.ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
     const row = make('details', { className: 'day' }), sum = make('summary');
     sum.append(make('span', {}, make('b', { textContent: isToday ? 'Today' : weekday(d.ms) }), make('small', { textContent: date })));
-    const word = dayWord(d), wet = d.water >= .02 || !/unny|loudy|Fog/.test(word), chance = d.chance >= 10 ? Math.round(d.chance) + '%' : '', parts = [d.rain >= .02 && depth(d.rain), d.snow >= .1 && snowDepth(d.snow)], amount = parts[0] && parts[1] ? `${parts[0]} rain, ${parts[1]} snow` : parts[0] || parts[1] || '';
+    const word = dayWord(d), wet = d.water >= .02 || !/unny|loudy|Fog/.test(word), chance = d.chance >= 10 ? Math.round(d.chance) + '%' : '', parts = [d.rain >= .02 && depth(d.rain), d.snow >= .1 && snowDepth(d.snow)], label = parts[0] && parts[1] || (parts[0] ? /now/.test(word) : !/^(Snow|(Light|Maybe) snow)$/.test(word)), amount = parts.map((v, i) => v && v + (label ? [' rain', ' snow'][i] : '')).filter(Boolean).join(', ');
     sum.insertAdjacentHTML('beforeend', icon(DAY_PICTURE[word] || 'rain'));
     sum.append(make('span', {}, make('b', { textContent: word }), make('small', { className: wet ? 'wet' : '', textContent: [chance, amount].filter(Boolean).join(', ') })));
     sum.append(make('span', { className: 'hi', textContent: deg(d.hi) }), make('span', { className: 'lo', textContent: deg(d.lo) }));
