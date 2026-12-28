@@ -478,7 +478,7 @@ function render() {
     const more = make('div', { className: 'more' }); row.append(sum, more);
     row.ontoggle = () => {
       if (!row.open) return more.replaceChildren();
-      const p = make('p', { textContent: `Sun ${clock(d.rise)} to ${clock(d.set)}. UV up to ${Math.round(d.uv)}. Gusts to ${speed(d.gust)}.` }), box = make('div');
+      const p = make('p', { textContent: `Sun ${clock(d.rise)} to ${clock(d.set)}. Gusts to ${speed(d.gust)}.` }), box = make('div');
       more.append(p, box); landscape(box, d.hours, weekday(d.ms, 'long') + ' by the hour', p, false);
     };
     return row;
