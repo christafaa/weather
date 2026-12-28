@@ -128,8 +128,6 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 </section>
 
 <style>
-#next{padding:26px 0 8px}
-.read{padding:3px var(--r) 12px var(--l);color:var(--soft);min-height:62px}.read b{color:var(--ink)}
 .land{position:relative;touch-action:pan-y;cursor:crosshair;user-select:none;-webkit-user-select:none}
 .plot{padding-left:calc(var(--l) + 30px)}
 .land::before{content:"";position:absolute;inset:0 100% 0 calc(-30px - var(--l))} /* the scale can start a drag too */
@@ -142,11 +140,6 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 .hrs{position:relative;display:grid;line-height:1.25;padding-top:4px;text-align:center}.hrs .wx{margin:0 auto 2px}
 .hrs small{display:block;font-size:13px;color:var(--soft);white-space:nowrap}.hrs b{display:block;font-size:18px}.hrs em{font-style:normal;font-size:14px;font-weight:600;color:var(--rain)}
 </style>
-<section id="next" hidden>
-  <h2>Next 24 hours</h2>
-  <p class="read" id="read"></p>
-  <div id="strip"></div>
-</section>
 
 <style>
 #days{padding-top:26px}#days h2{padding-bottom:8px}
@@ -434,7 +427,7 @@ function scale() { // the same for every day, so heights compare. It slides, wit
 }
 let settle = null; // sends a moved dot back to the current hour
 addEventListener('pointerdown', e => { if (settle && !settle.land.contains(e.target)) settle(); }, true);
-function landscape(box, hs, label, readEl, rest) {
+function landscape(box, hs, label, readEl) {
   box.classList.add('plot');
   const W = Math.round(box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft)) || 344, n = hs.length, w = W / n, H = 176;
   const temps = hs.map(h => unit(h.temp)), [a, b, gap] = scale(), yOf = v => 160 - (v - a) / (b - a) * 116, mid = i => (i + .5) * w;
@@ -457,7 +450,7 @@ function landscape(box, hs, label, readEl, rest) {
   s += `<g class="rod" fill="none"><path d="M0 0V${H}" stroke="#17242a" stroke-opacity=".6" stroke-width="4"/><path d="M0 0V${H}" stroke="#fff" stroke-width="2"/></g>`;
   s += `<g fill="none"><path d="${line}" stroke="#fff" stroke-width="7"/><path d="${line}" style="stroke:var(--red)" stroke-width="3.6"/></g>`; // white edge, so red shows on any sky
   const wide = Math.max(...hs.map(h => deg(h.temp).length)) > 3 ? 42 : 38, step = [1, 2, 3, 4].find(q => q * w >= wide) || 6, cells = [];
-  for (let i = 0; i < n && mid(i) < W - 14; i += step) { const c = Math.max(...hs.slice(i, i + step).map(h => h.chance)), now = i === 0 && rest; cells.push(`<div>${icon(pictureOf(now ? [{ code: app.nowCode }] : hs.slice(i, i + step)), !sunUp(now ? nowMs() : hs[i].ms))}<small>${now ? 'Now' : clock(hs[i].ms)}</small><b>${deg(hs[i].temp)}</b><em>${c >= 10 ? Math.round(c) + '%' : ''}</em></div>`); }
+  for (let i = 0; i < n && mid(i) < W - 14; i += step) { const g = hs.slice(i, i + step), c = Math.max(...g.map(h => h.chance)); cells.push(`<div>${icon(pictureOf(g), !sunUp(hs[i].ms))}<small>${clock(hs[i].ms)}</small><b>${deg(hs[i].temp)}</b><em>${c >= 10 ? Math.round(c) + '%' : ''}</em></div>`); }
   const land = make('div', { className: 'land', tabIndex: 0 });
   land.innerHTML = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><svg width="${W}" height="${H}">${s}</svg><g class="axis">${axis}</g><g class="dot"><circle r="7" style="fill:var(--red)" stroke="#fff" stroke-width="3"/><g class="tag"><rect y="-12" height="24" rx="4" fill="#fff" stroke="#17242a" stroke-opacity=".6"/><text y="5.6" text-anchor="middle" fill="#17242a" font-size="16" font-weight="700"></text></g></g></svg><div class="hrs" style="grid-template-columns:repeat(${cells.length},${(step * w).toFixed(2)}px);left:${(-(step - 1) / 2 * w).toFixed(2)}px" aria-hidden="true">${cells.join('')}</div>`;
 
@@ -510,7 +503,7 @@ function scene(h) { // the header is the sky right now
 function render() {
   const now = nowMs(), c = app.fc.current, today = app.days.get(dateOf(now)), hs = app.hours.filter(h => h.ms + HOUR > now).slice(0, 24), h0 = hs[0];
   if (!h0) return;
-  const stale = !app.saved && Date.now() - app.at > 90 * MIN, nowCode = stale ? h0.code : c.weather_code, sky = SKY[cover(nowCode)][phase(now)], root = document.documentElement; app.nowCode = nowCode;
+  const stale = !app.saved && Date.now() - app.at > 90 * MIN, nowCode = stale ? h0.code : c.weather_code, sky = SKY[cover(nowCode)][phase(now)], root = document.documentElement;
   if (!stale) Object.assign(h0, { temp: c.temperature_2m, feels: c.apparent_temperature }); // so the chart agrees with the big number
   root.style.setProperty('--sky', sky); root.style.setProperty('--on', inkOn(sky)); document.querySelector('meta[name=theme-color]').content = sky;
   const full = placeName(app.place);
@@ -528,12 +521,11 @@ function render() {
   notices();
   scene({ ...h0, code: nowCode, amt: Math.max(cover(nowCode) === 'rain' || cover(nowCode) === 'pour' ? .05 : 0, h0.amt) });
 
-  const total = hs.reduce((a, h) => a + h.amt, 0), snow = hs.reduce((a, h) => a + h.snow, 0);
-  $('next').hidden = $('days').hidden = $('facts').hidden = false;
-  $('read').textContent = (snow >= .1 ? `${snowDepth(snow)} of snow expected. ` : total >= .01 ? `${depth(total)} of rain expected. ` : 'No rain expected. ') + 'Drag the red dot to read any hour.';
-  landscape($('strip'), hs, 'Next 24 hours', $('read'), true);
+  $('days').hidden = $('facts').hidden = false;
 
-  $('list').replaceChildren(...[...app.days.values()].filter(d => d.hours.length && d.ms + 24 * HOUR > now).map(d => {
+  const days = [...app.days.values()].filter(d => d.hours.length && d.ms + 24 * HOUR > now), first = keyOf(app.place) + dateOf(now);
+  if (app.opened?.first !== first) app.opened = { first, days: new Set(days.length ? [dateOf(days[0].ms)] : []) }; // Today starts open, and after that days stay as you left them
+  $('list').replaceChildren(...days.map(d => {
     const isToday = d === today, date = new Date(d.ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
     const row = make('details', { className: 'day' }), sum = make('summary');
     sum.append(make('span', {}, make('b', { textContent: isToday ? 'Today' : weekday(d.ms) }), make('small', { textContent: date })));
@@ -542,13 +534,16 @@ function render() {
     sum.append(make('span', {}, make('b', { textContent: word }), make('small', { className: wet ? 'wet' : '', textContent: [chance, amount].filter(Boolean).join(', ') })));
     sum.append(make('span', { className: 'hi', textContent: deg(d.hi) }), make('span', { className: 'lo', textContent: deg(d.lo) }));
     const more = make('div', { className: 'more' }); row.append(sum, more);
-    row.ontoggle = () => {
-      if (!row.open) return more.replaceChildren();
+    row.open = app.opened.days.has(dateOf(d.ms));
+    row.draw = () => {
+      if (!row.open) return more.replaceChildren(); if (more.firstChild) return;
       const p = make('p', { textContent: `${sunLine(d)} Gusts to ${speed(d.gust)}.` }), box = make('div');
-      more.append(p, box); landscape(box, d.hours, weekday(d.ms, 'long') + ' by the hour', p, false);
+      more.append(p, box); landscape(box, d.hours, weekday(d.ms, 'long') + ' by the hour', p);
     };
+    row.ontoggle = () => { app.opened.days[row.open ? 'add' : 'delete'](dateOf(d.ms)); row.draw(); };
     return row;
   }));
+  for (const row of $('list').children) if (row.open) row.draw();
 
   const uv = today?.uv ?? 0;
   $('dl').replaceChildren(...[['Wind', `${compass(c.wind_direction_10m)} ${speed(c.wind_speed_10m)}`], ['Gusts', speed(c.wind_gusts_10m)], ['Humidity', Math.round(c.relative_humidity_2m) + '%'], ['UV today', `${uv < 3 ? 'Low' : uv < 6 ? 'Moderate' : uv < 8 ? 'High' : 'Very high'} (${Math.round(uv)})`], ...(today && today.set - today.rise >= MIN && today.set - today.rise < 24 * HOUR ? [['Sunrise', clock(today.rise)], ['Sunset', clock(today.set)]] : [])].map(([a, b]) => make('div', {}, make('dt', { textContent: a }), make('dd', { textContent: b }))));
