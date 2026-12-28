@@ -46,8 +46,8 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 #scene{position:absolute;inset:0;width:100%;height:100%}
 .bar{display:flex;align-items:center;gap:4px;min-height:44px}
 .bar h1{font-size:19px;line-height:1.2;margin-right:auto}
-.bar h1 button{display:flex;align-items:center;gap:6px;font-weight:700;text-align:left}
-.bar .ico{width:18px;height:18px}
+.bar h1 button{display:flex;align-items:center;gap:6px;font-weight:700;text-align:left;overflow-wrap:anywhere}
+.bar .ico{width:18px;height:18px;flex:none}
 #stamp{font-size:14px;text-align:right;white-space:nowrap}
 #refresh{width:44px;margin-right:-12px;display:grid;place-items:center}
 .busy #refresh svg{animation:turn 1s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
@@ -58,6 +58,8 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 .temp p{line-height:1.32;margin-bottom:-4px}.temp b,#rate{display:block}.temp b{font-size:21px}
 #say{font-size:clamp(21px,5.7vw,25px);line-height:1.26;font-weight:600;margin-top:18px;max-width:32ch;text-wrap:pretty}
 #note{font-size:14px;margin-top:8px}
+#choose{margin-top:18px;background:var(--on);color:var(--sky)}
+.at{fill:currentColor}.bar .at{width:15px;height:15px;stroke-width:1.6}
 </style>
 <header id="now">
   <svg id="scene" aria-hidden="true"></svg>
@@ -70,6 +72,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
   <div class="temp" hidden><strong id="t"></strong><p><b id="cond"></b><span id="rate"></span><span id="feels"></span><br><span id="hilo"></span></p></div>
   <p id="say" aria-live="polite"></p>
   <p id="note" hidden></p>
+  <button id="choose" class="solid" hidden>Choose a city</button>
 </header>
 
 <style>
@@ -173,8 +176,11 @@ dialog header h2{padding:0}dialog header button{width:44px;display:grid;place-it
 dialog h3{font-size:19px;line-height:1.25;margin-top:18px;color:light-dark(#b01b28,#ff8f97)}dialog p{margin-top:8px}
 dialog article+article{border-top:1px solid var(--line);margin-top:22px}
 #q{width:100%;height:50px;border:2px solid var(--ink);border-radius:4px;background:none;padding:3px 14px 0;font-size:17px;margin:4px 0 8px}
-.pick{display:flex;border-top:1px solid var(--line)}.pick button:first-child{flex:1;text-align:left;padding:10px 0 8px;line-height:1.25}
-.pick small{display:block;color:var(--soft);font-size:14px}.pick .x{width:44px;display:grid;place-items:center}
+.pick{display:flex;border-top:1px solid var(--line)}.pick button:first-child{flex:1;text-align:left;padding:10px 0 8px;line-height:1.25;overflow-wrap:anywhere}
+.pick small{display:block;color:var(--soft);font-size:14px;font-weight:400}.pick [aria-current]{font-weight:700}
+.pick .spot{display:flex;align-items:center;gap:12px}.spot span{flex:1}.spot .ico{margin-right:1px}
+.pick .star{width:44px;margin-right:-10px;display:grid;place-items:center}.star[aria-pressed=true] svg{fill:currentColor}
+#placeBox h3{font-size:14px;font-weight:600;color:var(--soft);margin:20px 0 5px}#placeBox h3+p{margin:0}
 #placeBox{margin:0 0 auto;padding-top:max(14px,env(safe-area-inset-top))} /* at the top, so the keyboard can't cover the results */
 @media(min-width:600px){dialog,#placeBox{width:560px;margin:auto}}
 </style>
@@ -188,15 +194,15 @@ dialog article+article{border-top:1px solid var(--line);margin-top:22px}
 /* Weather. One page, no build step, no API keys, no tracking.
    Served by GitHub Pages from the main branch: push to main and the site updates in a minute or so.
      Forecast         api.open-meteo.com          free for non-commercial use
-     Alerts           api.weather.gov             US and its territories
+     Alerts           api.weather.gov             US and its territories, also names the city you're in
      Radar, past hour opengeo.ncep.noaa.gov       National Weather Service, for the US and southern Canada
      Radar, elsewhere api.rainviewer.com          past two hours, free for personal use, must be credited
      Radar, ahead     mesonet.agron.iastate.edu   NOAA's HRRR model, about 18 hours
      Map              tiles.openfreemap.org                                          */
 {
 /* ---------- things you might want to change ---------- */
-const HOME = { name: 'Hoboken', region: 'New Jersey', cc: 'US', lat: 40.744, lon: -74.032 };
 const REFRESH_MINUTES = 10;
+const AWAY_MINUTES = 30; // the app opens where you are, unless you were looking at another city less than this long ago
 const FADE_MINUTES = 90; // the chart's shading starts to change this long before sunrise and sunset, and is done this long after
 const RADAR_ZOOM = 6.4;
 const RADAR_OPACITY = 0.82;
@@ -209,10 +215,10 @@ const HOUR = 36e5, MIN = 6e4;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const wait = ms => new Promise(done => setTimeout(done, ms));
 const make = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-const store = (() => {
-  let data = {}; const KEY = 'weather.v1', OLD = 'skyline.v1'; // OLD: places and units saved before the app was renamed
-  try { data = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(OLD)) || {}; } catch {}
-  return { get: k => data[k], set(k, v) { data[k] = v; try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {} } };
+const store = (() => { // what this browser remembers, read again every time so that two open tabs don't undo each other
+  const KEY = 'weather.v1', OLD = 'skyline.v1'; let data = {}; // OLD: places and units saved before the app was renamed
+  const read = () => { try { data = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(OLD)) || data; } catch {} return data; };
+  return { get: k => read()[k], set(k, v) { read()[k] = v; try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {} } };
 })();
 async function get(url, { tries = 2, ms = 9000, as = 'json', cache = 'default' } = {}) {
   for (let n = 1; ; n++) {
@@ -228,7 +234,7 @@ async function get(url, { tries = 2, ms = 9000, as = 'json', cache = 'default' }
 }
 
 /* ---------- state ---------- */
-const app = { place: store.get('place') || HOME, metric: !!store.get('metric'), fc: null, alerts: undefined, at: 0, saved: null, hours: [], days: new Map() };
+const app = { place: null, metric: !!store.get('metric'), fc: null, alerts: undefined, at: 0, saved: null, hours: [], days: new Map() };
 const keyOf = p => p.lat.toFixed(2) + ',' + p.lon.toFixed(2);
 // Times are handled as "local time written as if it were UTC", so a place in another time zone just works.
 const offset = () => app.fc ? app.fc.utc_offset_seconds * 1000 : -new Date().getTimezoneOffset() * MIN; // with no forecast yet, go by this device's clock
@@ -290,8 +296,8 @@ const forecastURL = p => 'https://api.open-meteo.com/v1/forecast?latitude=' + p.
   + '&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum,snowfall_sum,precipitation_probability_max,wind_gusts_10m_max';
 
 async function getAlerts(p) { // null means "couldn't check", which the page says out loud
-  if (!['US', 'PR', 'VI', 'GU', 'MP', 'AS'].includes(p.cc)) return []; // the Weather Service also covers the territories
-  try { return readAlerts(await get(`https://api.weather.gov/alerts/active?point=${p.lat.toFixed(3)},${p.lon.toFixed(3)}`)); } catch { return null; }
+  if (p.cc && !['US', 'PR', 'VI', 'GU', 'MP', 'AS'].includes(p.cc)) return []; // the Weather Service also covers the territories
+  try { return readAlerts(await get(`https://api.weather.gov/alerts/active?point=${p.lat.toFixed(3)},${p.lon.toFixed(3)}`)); } catch (e) { return !p.cc && e.status === 400 ? [] : null; } // 400: not a spot it covers
 }
 function readAlerts(json) {
   const seen = new Set(), level = { Extreme: 0, Severe: 1, Moderate: 2, Minor: 3 };
@@ -303,7 +309,7 @@ function readAlerts(json) {
 }
 
 async function load() {
-  const p = app.place, cached = store.get('cache');
+  const p = app.place, cached = store.get('cache'); if (!p) return;
   if (!app.fc && cached?.key === keyOf(p)) use(cached.fc, cached.alerts, cached.at); // paint at once, then refresh
   document.body.classList.add('busy');
   try {
@@ -339,10 +345,11 @@ function use(fc, alerts, at) {
 }
 function say(text) { $('note').textContent = text; $('note').hidden = !text; }
 function showPlace() { // the name is also the button for changing places
-  const full = placeName(app.place), b = make('button', { onclick: openPlaces }, full); b.insertAdjacentHTML('beforeend', '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'); b.setAttribute('aria-label', full + '. Change place'); $('place').replaceChildren(b);
+  const p = app.place, full = placeName(p), b = make('button', { onclick: openPlaces }, full); if (p.here) b.insertAdjacentHTML('afterbegin', ARROW); b.insertAdjacentHTML('beforeend', '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>');
+  b.setAttribute('aria-label', full + (p.here ? ', your current location' : '') + '. Change place'); $('place').replaceChildren(b);
 }
 function showProblem(why) { // there's nothing to fall back on, but the radar comes from somewhere else and may well work
-  showPlace(); $('stamp').textContent = '';
+  showPlace(); $('stamp').textContent = ''; $('scene').replaceChildren(); document.querySelector('.temp').hidden = $('alerts').hidden = $('days').hidden = $('facts').hidden = true; // no numbers from the last place under this one's name
   $('say').textContent = { offline: "You're offline.", limit: 'The free forecast service has hit its limit.' }[why] || "Can't get the forecast right now.";
   say({ offline: 'Check your connection and try again.', limit: 'Everyone on the same connection shares it. Switch between Wi-Fi and cellular, or try again later.' }[why] || 'If other sites are working, the free forecast service may have hit its limit for this connection. Switch between Wi-Fi and cellular, or try again later.');
   if (why === 'offline') radar.fail('No radar without a connection.'); else radar.start();
@@ -630,7 +637,7 @@ function render() {
 /* ---------- alerts ---------- */
 function notices() {
   const now = nowMs();
-  say([app.saved && `Preview saved ${weekday(now, 'long')} ${clock(now)}. The hosted app is live.`, app.alerts === null && "Couldn't check for weather alerts. See weather.gov."].filter(Boolean).join(' '));
+  say([app.lost && "Couldn't find you just now. Showing your last location.", app.saved && `Preview saved ${weekday(now, 'long')} ${clock(now)}. The hosted app is live.`, app.alerts === null && "Couldn't check for weather alerts. See weather.gov."].filter(Boolean).join(' '));
   renderAlerts(now);
 }
 const alertTime = a => { const o = offset(), now = nowMs(); return a.from + o <= now ? `until ${hourWord(a.to + o)}${dayTag(a.to + o - 1)}` : spanText(a.from + o, a.to + o); };
@@ -660,26 +667,68 @@ function sheetHead(d, title) {
 }
 
 /* ---------- places ---------- */
+/* The app opens where you are. Without your location, it opens on the last city you picked. Kept in this browser: `here`, your last known
+   location; `place`, the city on screen, or 'here'; `follow`, false once you've said no to sharing your location; `favs` and `places`,
+   your favorite and recent cities; `seen`, when the app was last on screen. */
+const ARROW = '<svg class="ico at" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4L4 11l7 2 2 7z"/></svg>', STAR = '<svg class="ico" viewBox="0 0 24 24"><path d="M12 3.4l2.7 5.5 6 .9-4.4 4.2 1.1 6L12 17.2 6.6 20l1.1-6L3.3 9.8l6-.9z"/></svg>';
+const favs = () => store.get('favs') || [], recent = () => store.get('places') || [], without = (list, p) => list.filter(x => keyOf(x) !== keyOf(p)), liked = p => without(favs(), p).length < favs().length;
+let finding = 0, hunts = 0; // which search for your location counts, if any
 function setPlace(p) {
-  app.place = p; app.fc = null; app.alerts = undefined; store.set('place', p);
-  store.set('places', [p, ...(store.get('places') || [HOME]).filter(x => keyOf(x) !== keyOf(p))].slice(0, 8));
-  $('placeBox').close(); $('stamp').textContent = 'Loading'; radar.move(); load();
+  const from = app.place; finding = 0; Object.assign(app, { place: p, fc: null, alerts: undefined, lost: false }); store.set('place', p.here ? 'here' : p);
+  if (!p.here) store.set('places', [p, ...without(recent(), p)].slice(0, 5));
+  $('placeBox').close(); $('choose').hidden = true; $('refresh').hidden = $('radar').hidden = document.querySelector('footer').hidden = false; $('stamp').textContent = 'Loading'; radar.move(from?.here && p.here ? from : null); load();
+}
+function welcome(text) { // there's no place to show yet
+  $('place').textContent = 'Weather'; $('stamp').textContent = ''; $('say').textContent = text; $('refresh').hidden = $('radar').hidden = document.querySelector('footer').hidden = true; $('choose').hidden = false;
+}
+function arrive() { // the app was opened, or is back on the screen
+  if (app.saved) return;
+  const off = store.get('follow') === false, here = store.get('here'), kept = store.get('place'), last = app.place || (kept === 'here' ? here : kept), away = Date.now() - (store.get('seen') || 0) > AWAY_MINUTES * MIN;
+  const back = !off && (away || !last), p = back ? here || last : last || favs()[0]; store.set('seen', Date.now());
+  if (!p) welcome(off ? 'Choose a city to see its weather.' : 'Share your location to see the weather where you are, or choose a city.');
+  else if (!app.place || !p.here !== !app.place.here) setPlace(p); else if (Date.now() - app.at > REFRESH_MINUTES * MIN) load();
+  if (!off && (back || p.here) && (away || !here || Date.now() - here.at > REFRESH_MINUTES * MIN)) locate(); // phones can ask for permission each time, so not more often than needed
+}
+function locate(tell) { // `tell` passes the news on to the places sheet, when that's where this was asked for
+  if (finding && !tell) return;
+  const me = finding = ++hunts, counts = () => me === finding && !(finding = 0);
+  const miss = e => {
+    if (!counts()) return; const off = e?.code === 1, p = app.place;
+    if (off) { store.set('follow', false); if (p?.here) { p.here = false; store.set('place', p); if (app.fc) showPlace(); } }
+    if (tell) tell(off ? "Blocked. Allow location for this page in your browser's settings, or search for your city." : "Couldn't find you. Try again, or search for your city.");
+    else if (!p) { welcome('Choose a city to see its weather.'); if (!$('placeBox').open) { openPlaces(); $('q').focus(); } }
+    else if (p.here) { app.lost = true; notices(); }
+  };
+  if (!navigator.geolocation) return miss();
+  navigator.geolocation.getCurrentPosition(({ coords: c }) => {
+    if (!counts()) return;
+    const lat = +c.latitude.toFixed(3), lon = +c.longitude.toFixed(3), old = store.get('here'), still = old && Math.hypot(lat - old.lat, (lon - old.lon) * Math.cos(lat * Math.PI / 180)) < .015; // within a mile
+    const p = { ...(still ? old : { name: 'My location', region: '', cc: '', lat, lon, here: true }), at: Date.now() }; store.set('here', p); store.set('follow', true);
+    if (!still || !app.place?.here) setPlace(p); else { $('placeBox').close(); if (app.lost) { app.lost = false; notices(); } }
+    if (!p.cc) nameHere(p);
+  }, miss, { timeout: 12000, maximumAge: tell ? 0 : 5 * MIN });
+}
+async function nameHere(p) { // outside the US it stays "My location"
+  try {
+    const q = (await get(`https://api.weather.gov/points/${p.lat},${p.lon}`)).properties.relativeLocation.properties, known = { name: q.city, region: q.state, cc: 'US' }, here = store.get('here');
+    if (keyOf(here) === keyOf(p)) store.set('here', { ...here, ...known });
+    if (app.place?.here && keyOf(app.place) === keyOf(p)) { Object.assign(app.place, known); if (app.fc || !document.body.classList.contains('busy')) showPlace(); }
+  } catch {}
 }
 function openPlaces() {
-  const d = $('placeBox'), out = make('div'), input = make('input', { id: 'q', type: 'search', placeholder: 'City or ZIP code', autocomplete: 'off', enterKeyHint: 'search' }); let timer, run = 0;
-  input.setAttribute('aria-label', 'City or ZIP code');
-  const row = (p, removable) => { const b = make('button', { onclick: () => setPlace(p) }, p.name, make('small', { textContent: [p.region, p.country].filter(Boolean).join(', ') })), line = make('div', { className: 'pick' }, b);
-    if (removable) { const x = make('button', { className: 'x', onclick() { store.set('places', store.get('places').filter(y => keyOf(y) !== keyOf(p))); list(); } }); x.setAttribute('aria-label', 'Remove ' + p.name); x.innerHTML = '<svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>'; line.append(x); } return line; };
-  const list = () => out.replaceChildren(make('div', { className: 'pick' }, make('button', { textContent: 'Use my location', onclick: locate })), ...(store.get('places') || [HOME]).map(p => row(p, keyOf(p) !== keyOf(app.place))));
+  const d = $('placeBox'), out = make('div'), input = make('input', { id: 'q', type: 'search', placeholder: 'City or ZIP code', autocomplete: 'off', enterKeyHint: 'search' }), note = make('small'), tell = text => { note.textContent = text; }; let timer, run = 0;
+  input.setAttribute('aria-label', 'City or ZIP code'); note.setAttribute('role', 'status');
+  const spot = make('button', { className: 'spot', onclick() { tell('Finding you'); locate(tell); } }, make('span', {}, 'Current location', note)); spot.insertAdjacentHTML('beforeend', ARROW); if (app.place?.here) spot.setAttribute('aria-current', 'true');
+  tell(store.get('follow') === false ? 'Off. Tap to turn it on.' : store.get('here') ? placeName(store.get('here')) : 'See the weather where you are');
+  const star = p => { // stays in the list until the sheet is opened again, so a slip can be undone
+    const b = make('button', { className: 'star', onclick() { store.set('favs', liked(p) ? without(favs(), p) : [...favs(), p]); b.setAttribute('aria-pressed', liked(p)); } }); b.innerHTML = STAR; b.setAttribute('aria-label', 'Favorite: ' + p.name); b.setAttribute('aria-pressed', liked(p)); return b;
+  };
+  const row = p => { const b = make('button', { onclick: () => setPlace(p) }, p.name, make('small', { textContent: [p.region, p.country].filter(Boolean).join(', ') })); if (app.place && !app.place.here && keyOf(p) === keyOf(app.place)) b.setAttribute('aria-current', 'true'); return make('div', { className: 'pick' }, b, star(p)); };
+  const list = () => { const rest = recent().filter(p => !liked(p)); out.replaceChildren(make('div', { className: 'pick' }, spot), make('h3', { textContent: 'Favorites' }), ...(favs().length ? favs().map(row) : [make('p', { textContent: 'Tap the star next to a city to keep it here.' })]), ...(rest.length ? [make('h3', { textContent: 'Recent' }), ...rest.map(row)] : [])); };
   input.oninput = () => { clearTimeout(timer); const q = input.value.trim(), me = ++run; if (q.length < 2) return list();
     timer = setTimeout(async () => { let r; try { r = (await get('https://geocoding-api.open-meteo.com/v1/search?count=8&language=en&format=json&name=' + encodeURIComponent(q))).results || []; } catch { r = null; }
       if (me !== run) return; out.replaceChildren(...(r === null ? [make('p', { textContent: "Couldn't search just now. Try again." })] : r.length ? r.map(x => row({ name: x.name, region: x.admin1 || '', country: x.country_code === 'US' ? '' : x.country || '', cc: x.country_code, lat: x.latitude, lon: x.longitude })) : [make('p', { textContent: 'No match. Try the city name on its own.' })])); }, 260); };
-  const locate = () => { out.replaceChildren(make('p', { textContent: 'Finding you' }));
-    if (!navigator.geolocation) return out.replaceChildren(make('p', { textContent: "This browser can't share your location. Search for your city instead." }));
-    navigator.geolocation.getCurrentPosition(async ({ coords: c }) => { const p = { name: 'My location', region: '', cc: '', lat: +c.latitude.toFixed(3), lon: +c.longitude.toFixed(3) };
-      try { const q = (await get(`https://api.weather.gov/points/${p.lat},${p.lon}`)).properties.relativeLocation.properties; Object.assign(p, { name: q.city, region: q.state, cc: 'US' }); } catch {} setPlace(p); },
-    () => out.replaceChildren(make('p', { textContent: 'Location is turned off for this page. Search for your city instead.' })), { timeout: 12000, maximumAge: 6e5 }); };
-  d.replaceChildren(sheetHead(d, 'Places'), input, out); list(); d.showModal();
+  d.replaceChildren(sheetHead(d, 'Places'), input, out); list(); if (!d.open) d.showModal();
 }
 
 /* ---------- radar ---------- */
@@ -980,7 +1029,12 @@ const radar = (() => {
   return {
     fail,
     start() { if (started) { if (up && (listed.key !== keyOf(app.place) || (!playing && Date.now() - touched > 2 * MIN && Date.now() - listed.at > 4 * MIN))) refresh().catch(() => frames.length || fail()); return; } started = true; begin(); },
-    move() { turn++; listed = { at: 0 }; if (map) { clear(); frames = all = []; map.jumpTo({ center: center(), zoom: RADAR_ZOOM }); pin.setLngLat(center()); map.getSource('here')?.setData(here()); $('rs').textContent = 'Loading'; } },
+    move(from) { // `from`: where you were, when it's still your own location and you've only traveled
+      if (from && area && up && frames.length && region(from) === area && region(app.place) === area) {
+        const c = map.getCenter(), centered = Math.abs(c.lng - from.lon) < .01 && Math.abs(c.lat - from.lat) < .01; pin.setLngLat(center()); map.getSource('here')?.setData(here()); listed.key = keyOf(app.place); if (centered) map.jumpTo({ center: center() }); return;
+      }
+      turn++; listed = { at: 0 }; if (map) { clear(); frames = all = []; map.jumpTo({ center: center(), zoom: RADAR_ZOOM }); pin.setLngLat(center()); map.getSource('here')?.setData(here()); $('rs').textContent = 'Loading'; }
+    },
   };
 })();
 
@@ -990,18 +1044,21 @@ const running = new Set([...document.querySelectorAll('style, script')].map(x =>
 async function renew() {
   if (app.saved) return;
   const page = await get(location.href.split('#')[0], { as: 'text', tries: 1, cache: 'no-cache' }).catch(() => '');
+  for (let n = 0; finding && n < 75; n++) await wait(200); // not while the phone is asking about your location
   if (!page.includes('<title>Weather') || [...page.matchAll(/<(style|script)>([^]*?)<\/\1>/g)].every(m => running.has(m[2])) || document.querySelector('dialog[open]')) return;
   try { if (Date.now() - (sessionStorage.getItem('renewed') || 0) < 10 * MIN) return; sessionStorage.setItem('renewed', Date.now()); } catch { return; } // so it can never get stuck reloading
   location.reload();
 }
 
 /* ---------- go ---------- */
-$('refresh').onclick = () => { renew(); load(); };
+const update = () => { if (app.place?.here) locate(); load(); };
+$('refresh').onclick = () => { renew(); update(); };
+$('choose').onclick = openPlaces;
 $('units').onclick = e => { const m = e.target.dataset.m; if (m === undefined) return; app.metric = m === '1'; store.set('metric', app.metric); if (app.fc) render(); };
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; renew(); if (!app.saved && Date.now() - app.at > REFRESH_MINUTES * MIN) load(); });
-setInterval(() => { if (!document.hidden && !app.saved && Date.now() - app.at > REFRESH_MINUTES * MIN) load(); }, MIN);
+document.addEventListener('visibilitychange', () => { if (document.hidden) return store.set('seen', Date.now()); renew(); arrive(); });
+setInterval(() => { if (!document.hidden && !app.saved && Date.now() - app.at > REFRESH_MINUTES * MIN) update(); }, MIN);
 let lastWidth = innerWidth; addEventListener('resize', () => { if (innerWidth !== lastWidth && app.fc) { lastWidth = innerWidth; render(); } });
-load(); renew();
+arrive(); renew();
 }
 </script>
 </body>
