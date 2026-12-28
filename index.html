@@ -603,7 +603,7 @@ const radar = (() => {
   const region = ({ lat, lon }) => lat > 23 && lat < 50.5 && lon > -126 && lon < -65 ? 'conus' : lat > 50 && lat < 72 && lon > -172 && lon < -129 ? 'alaska' : lat > 17 && lat < 24 && lon > -162 && lon < -153 ? 'hawaii' : lat > 16 && lat < 20 && lon > -69 && lon < -63 ? 'carib' : '';
 
   const still = url => { const b = app.saved.radar.box; return { type: 'image', url, coordinates: [[b[0], b[3]], [b[2], b[3]], [b[2], b[1]], [b[0], b[1]]] }; };
-  const EDGES = { conus: [-129, 23, -60, 50.5], alaska: [-178, 51, -129.5, 71.6], hawaii: [-163, 16.5, -152, 24.5], carib: [-71, 14.5, -61.5, 21.5] };
+  const EDGES = { conus: [-127, 23, -61.5, 50.5], alaska: [-178, 51, -129.5, 71.6], hawaii: [-163, 16.5, -152, 24.5], carib: [-71, 14.5, -61.5, 21.5] };
   let outside = null; // everywhere that isn't the US, as one shape
   const inUS = () => app.place.cc === 'US', veil = () => inUS() ? 'visible' : 'none', rank = ['coalesce', ['get', 'rank'], 20];
   const towns = () => ['all', ['in', ['get', 'class'], ['literal', ['city', 'town', 'village']]], ['step', ['zoom'], ['<=', rank, 4], 5.6, ['<=', rank, 6], 6.8, ['<=', rank, 8], 8, true], ...(outside && inUS() ? [['!', ['within', outside]]] : [])];
