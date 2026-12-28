@@ -384,6 +384,8 @@ function summary() {
 }
 function dayWord(d) {
   if (d.rain >= .02) { const wet = d.hours.filter(h => h.amt >= .005), k = kindOf(wet.length ? wet : d.hours); return d.chance >= 50 ? k : k === 'Freezing rain' ? 'Maybe ice' : d.snow >= .1 ? 'Maybe snow' : 'Maybe rain'; }
+  const trace = d.hours.filter(h => h.code >= 51 && h.chance >= 30); // too little to measure, but a dusting of snow still counts
+  if (trace.length) { const k = kindOf(trace), sure = d.chance >= 50; return k === 'Thunderstorms' ? k : k === 'Freezing rain' ? 'Maybe ice' : /now/.test(k) ? (sure ? 'Light snow' : 'Maybe snow') : sure ? 'Drizzle' : 'Maybe rain'; }
   const lit = d.hours.filter(h => phase(h.ms + HOUR / 2) === 2), share = (...k) => lit.filter(h => k.includes(cover(h.code))).length / (lit.length || 1);
   return share('fog') > .4 ? 'Fog' : share('clear') >= .6 ? 'Sunny' : share('over', 'fog', 'rain') >= .65 ? 'Cloudy' : 'Partly sunny';
 }
@@ -406,7 +408,7 @@ function pictureOf(hs) { // one icon for a few hours: the wettest weather in the
   const rain = codes.some(c => (c >= 51 && c <= 67) || (c >= 80 && c <= 82)); if (codes.some(c => [56, 57, 66, 67].includes(c)) || (rain && is('snow'))) return 'ice';
   return is('snow') ? 'snow' : is('pour') ? 'pour' : codes.some(c => c >= 61) ? 'rain' : 'drizzle';
 }
-const DAY_PICTURE = { Sunny: 'clear', 'Partly sunny': 'part', Cloudy: 'over', Fog: 'fog', Thunderstorms: 'storm', 'Freezing rain': 'ice', 'Maybe ice': 'ice', 'Rain and snow': 'ice', Snow: 'snow', 'Maybe snow': 'snow', Drizzle: 'drizzle', 'Maybe rain': 'drizzle' };
+const DAY_PICTURE = { Sunny: 'clear', 'Partly sunny': 'part', Cloudy: 'over', Fog: 'fog', Thunderstorms: 'storm', 'Freezing rain': 'ice', 'Maybe ice': 'ice', 'Rain and snow': 'ice', Snow: 'snow', 'Light snow': 'snow', 'Maybe snow': 'snow', Drizzle: 'drizzle', 'Maybe rain': 'drizzle' };
 
 /* ---------- the temperature chart: a red line over plain day and night ---------- */
 const seeded = n => () => (n = (n * 16807) % 2147483647) / 2147483647;
@@ -535,8 +537,8 @@ function render() {
     const isToday = d === today, date = new Date(d.ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
     const row = make('details', { className: 'day' }), sum = make('summary');
     sum.append(make('span', {}, make('b', { textContent: isToday ? 'Today' : weekday(d.ms) }), make('small', { textContent: date })));
-    const wet = d.rain >= .02, chance = d.chance >= 10 ? Math.round(d.chance) + '%' : '', amount = wet ? (d.snow >= .1 ? snowDepth(d.snow) : depth(d.rain)) : '';
-    const word = dayWord(d); sum.insertAdjacentHTML('beforeend', icon(DAY_PICTURE[word] || 'rain'));
+    const word = dayWord(d), wet = d.rain >= .02 || !/unny|loudy|Fog/.test(word), chance = d.chance >= 10 ? Math.round(d.chance) + '%' : '', amount = d.snow >= .1 ? snowDepth(d.snow) : d.rain >= .02 ? depth(d.rain) : '';
+    sum.insertAdjacentHTML('beforeend', icon(DAY_PICTURE[word] || 'rain'));
     sum.append(make('span', {}, make('b', { textContent: word }), make('small', { className: wet ? 'wet' : '', textContent: [chance, amount].filter(Boolean).join(', ') })));
     sum.append(make('span', { className: 'hi', textContent: deg(d.hi) }), make('span', { className: 'lo', textContent: deg(d.lo) }));
     const more = make('div', { className: 'more' }); row.append(sum, more);
@@ -612,7 +614,7 @@ function openPlaces() {
 const radar = (() => {
   const NWS = 'https://opengeo.ncep.noaa.gov/geoserver', IEM = 'https://mesonet.agron.iastate.edu', LIB = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl';
   const box = $('radar'), slider = $('time'), wide = matchMedia('(min-width:900px)'), darkQ = matchMedia('(prefers-color-scheme:dark)');
-  let map, pin, blind = false, all = [], frames = [], turn = 0, listed = { at: 0 }, waiting = false, touched = 0, i = 0, nowI = 0, shown = -1, playing = false, timer = 0, long = false, armed = new Set(), started = false, area = '', token = 0;
+  let map, pin, up = false, blind = false, all = [], frames = [], turn = 0, listed = { at: 0 }, waiting = false, touched = 0, i = 0, nowI = 0, shown = -1, playing = false, timer = 0, long = false, armed = new Set(), started = false, area = '', token = 0;
   const dark = () => (document.documentElement.dataset.theme || (darkQ.matches ? 'dark' : 'light')) === 'dark';
   const ink = () => dark() ? { land: '#232c31', water: '#10161a', line: '#73828a', road: '#3a464c', text: '#dce5e8', halo: '#161d21' } : { land: '#f4f5f1', water: '#ccd9df', line: '#84918f', road: '#d9dbd4', text: '#26343a', halo: '#f4f5f1' };
   /* Every spot gets its radar from one source: the National Weather Service inside these lines, RainViewer outside them.
@@ -778,7 +780,7 @@ const radar = (() => {
       map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: app.saved ? 'Map: U.S. Census Bureau, Natural Earth, GeoNames. Radar: NWS, NOAA' : 'Radar: NWS, NOAA, Iowa State. <a href="https://www.rainviewer.com/" target="_blank">Weather data by RainViewer</a>' }));
       pin = new maplibregl.Marker({ element: make('div', { className: 'pin' }) }).setLngLat(center()).addTo(map);
       const credit = $('gl').querySelector('.maplibregl-ctrl-attrib'); credit?.classList.remove('maplibregl-compact-show'); credit?.removeAttribute('open');
-      await new Promise(ok => map.once('style.load', ok));
+      await new Promise(ok => map.once('style.load', ok)); up = true;
       gestures(); map.on('moveend', legend); map.on('movestart', e => { if (e.originalEvent && !playing) rest(); });
       wide.addEventListener('change', () => { gestures(); map.resize(); }); new ResizeObserver(() => map.resize()).observe($('map'));
       const recolor = async () => { const s = await style(); for (const l of s.layers) for (const [k, v] of Object.entries(l.paint || {})) if (/color|raster/.test(k)) map.setPaintProperty(l.id, k, v); };
@@ -799,7 +801,7 @@ const radar = (() => {
   addEventListener('keydown', e => { if (e.key === 'Escape' && box.classList.contains('full')) full(false); });
   return {
     fail,
-    start() { if (started) { if (map && (listed.key !== keyOf(app.place) || (!playing && Date.now() - touched > 2 * MIN && Date.now() - listed.at > 4 * MIN))) refresh().catch(() => frames.length || fail()); return; } started = true; begin(); },
+    start() { if (started) { if (up && (listed.key !== keyOf(app.place) || (!playing && Date.now() - touched > 2 * MIN && Date.now() - listed.at > 4 * MIN))) refresh().catch(() => frames.length || fail()); return; } started = true; begin(); },
     move() { turn++; if (map) { clear(); frames = all = []; map.jumpTo({ center: center(), zoom: RADAR_ZOOM }); pin.setLngLat(center()); map.getSource('here')?.setData(here()); $('rs').textContent = 'Loading'; } },
   };
 })();
