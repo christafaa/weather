@@ -83,10 +83,8 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 .when{position:absolute;left:12px;top:12px;z-index:3;pointer-events:none;background:var(--ground);border-radius:4px;padding:8px 12px 6px;line-height:1.2}
 .when b{display:block;font-size:24px}.when span{font-size:14px;color:var(--soft)}
 .when.fc{background:var(--ink);color:var(--ground)}.when.fc span{color:inherit}
-.key{position:absolute;left:12px;bottom:12px;z-index:3;pointer-events:none;background:var(--ground);border-radius:4px;padding:7px 10px 5px;font-size:13px;line-height:1.2;display:grid;grid-template-columns:auto auto;gap:5px 10px;align-items:center}
-.key span{display:flex;gap:8px;align-items:center}.key b{font-weight:400;color:var(--soft)}.key u{justify-self:end;width:14px;height:14px;border-radius:2px;background:light-dark(#d5d6d3,#364047)}
-.key[data-side=in]>:nth-child(n+3),.key:not([data-side=both]) b,.key[data-side=out]>:nth-child(2){display:none}.key[data-side=in],.key[data-side=out]{grid-template-columns:auto}.key[data-side=out]{grid-template-columns:auto 1fr}.key[data-side=out] .far{grid-column:1/-1}
-.key .far i{background:linear-gradient(90deg,#8de,#00a3e0 17%,#07a 32%,#004768 49%,#fe0 50%,#fa0 62%,#f40 75%,#c10000 88%,#5d0000)}
+.key{position:absolute;left:12px;bottom:12px;z-index:3;pointer-events:none;background:var(--ground);border-radius:4px;padding:7px 10px 5px;font-size:13px;line-height:1.2;display:grid;gap:5px}
+.key span{display:flex;gap:8px;align-items:center}.key u{width:14px;height:14px;border-radius:2px;background:light-dark(#d5d6d3,#364047)}.key[data-side=in] .none{display:none}
 .key i{width:92px;height:8px}
 .ctl{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:0 14px;align-items:center;padding:12px var(--r) 10px var(--l)}
 #play{width:48px;height:48px;border-radius:50%;background:var(--ink);color:var(--ground);display:grid;place-items:center}
@@ -113,7 +111,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
   <div id="map">
     <div id="gl"></div>
     <div class="when"><b id="rt">Radar</b><span id="rs">Loading</span></div>
-    <div class="key" id="key" data-side="in" aria-hidden="true"><b>US, Canada</b><span>Light <i></i> Heavy</span><b>Elsewhere</b><span class="far">Light <i></i> Heavy</span><u></u><span class="none">No radar</span></div>
+    <div class="key" id="key" data-side="in" aria-hidden="true"><span>Light <i></i> Heavy</span><span class="none"><u></u> No radar</span></div>
     <button id="open" aria-label="Open full-screen radar"><svg class="ico" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></button>
     <button id="shut" aria-label="Close full-screen radar"><svg class="ico" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
     <button id="home" aria-label="Center the map on your place"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
@@ -717,11 +715,11 @@ const radar = (() => {
     const xml = await get(wms + '&version=1.3.0&request=GetCapabilities', { as: 'text', tries: 3 });
     const times = xml.match(/<Dimension[^>]*name="time"[^>]*>([^<]+)/)[1].split(',').map(s => Date.parse(s.trim())).sort((a, b) => a - b), last = times.at(-1);
     const picks = [...new Set([60, 50, 40, 30, 20, 10, 0].map(m => times.reduce((a, b) => Math.abs(b - last + m * MIN) < Math.abs(a - last + m * MIN) ? b : a)))];
-    return picks.map(t => ({ t, feed: { ...squares(area), read: fromNWS, url: (w, h, box) => `${wms}&version=1.1.1&request=GetMap&layers=${layer}&styles=&format=image/png8&transparent=true&srs=EPSG:4326&width=${w}&height=${h}&bbox=${box}&time=${new Date(t).toISOString()}` } }));
+    return picks.map(t => ({ t, main: part({ ...squares(area), read: fromNWS, url: (w, h, box) => `${wms}&version=1.1.1&request=GetMap&layers=${layer}&styles=&format=image/png8&transparent=true&srs=EPSG:4326&width=${w}&height=${h}&bbox=${box}&time=${new Date(t).toISOString()}` }) }));
   }
   async function listWorld(turf) { // everywhere else: the last two hours, every 10 minutes
     const d = await get('https://api.rainviewer.com/public/weather-maps.json');
-    return d.radar.past.map(f => ({ t: f.time * 1000, src: { type: 'raster', tileSize: 512, maxzoom: 7, tiles: [`rain${d.host.slice(5)}${f.path}/512/{z}/{x}/{y}/2/1_0.png#${turf}`] } }));
+    return d.radar.past.map(f => ({ t: f.time * 1000, main: part({ ...tiles(512, 7, [[0, 0], [1, 1]]), round: true, turf, keep: -1, faint: 1, read: fromRain, url: (L, x, y) => `${d.host}${f.path}/512/${L}/${x}/${y}/2/1_0.png` }) }));
   }
   async function hasRadar(p) { // RainViewer publishes a map of where it has none
     const z = 6, [x, y] = merc([p.lon, p.lat]).map(v => v * 2 ** z), [tx, ty] = [x, y].map(Math.floor), g = new OffscreenCanvas(1, 1).getContext('2d');
@@ -735,7 +733,7 @@ const radar = (() => {
     for (let t = Math.ceil((last + 5 * MIN) / (30 * MIN)) * 30 * MIN; t <= run + 18 * HOUR; t += t - last < 6 * HOUR ? 30 * MIN : HOUR) {
       if (t - last > 6 * HOUR && t % HOUR) t += 30 * MIN;
       const path = `${IEM}/cache/tile.py/1.0.0/hrrr::REFD-F${String((t - run) / MIN).padStart(4, '0')}-${stamp}/`;
-      out.push({ t, ahead: true, feed: { ...tiles, read: fromIEM, url: (L, x, y) => `${path}${L}/${x}/${y}.png` } });
+      out.push({ t, ahead: true, main: part({ ...tiles(256, 6, [[-134, 53], [-60, 21]].map(merc)), read: fromIEM, url: (L, x, y) => `${path}${L}/${x}/${y}.png` }) });
     }
     return out;
   }
@@ -771,6 +769,8 @@ const radar = (() => {
   const colorAt = (list, v) => { const i = clamp(list.findIndex(([x]) => x >= v), 1, list.length - 1), [a, b] = [list[i - 1], list[i]], k = clamp((v - a[0]) / (b[0] - a[0]), 0, 1); return [0, 2, 4].map(j => { const [p, q] = [a, b].map(n => parseInt(n[1].slice(j, j + 2), 16)); return Math.round(p + (q - p) * k); }); };
   const NONE = 44, FLOOR = 60, BAND = 5; // strength in half steps from -32 dBZ: nothing there, where the rain begins, and how many steps share a color
   const BANDS = Array.from({ length: 52 }, (_, n) => colorAt(NWS_COLORS, Math.max(5, (n + .5) * BAND / 2 - 32)));
+  // RainViewer's scale, for the rest of the world. Its faintest echoes are see-through, and only about half of them are rain on the ground, so they get a light tint here.
+  const RAIN_COLORS = [[15, '88ddee'], [16, '6cd1eb'], [20, '00a3e0'], [25, '0077aa'], [30, '005588'], [31, '005180'], [34, '004768'], [35, 'ffee00'], [36, 'ffe000'], [40, 'ffaa00'], [44, 'ff8100'], [45, 'ff4400'], [50, 'c10000'], [54, '5d0000'], [55, 'ffaaff'], [64, 'ff4eff'], [65, 'ffffff']], SURE = 85;
   function reader(list) { // a picture's color, as a number, back to its strength
     const marks = [], seen = new Map(); for (let v = list[0][0]; v <= list.at(-1)[0]; v += .5) marks.push([...colorAt(list, v), Math.max(NONE, (v + 32) * 2)]);
     return c => {
@@ -779,54 +779,57 @@ const radar = (() => {
       seen.set(c, s); return s;
     };
   }
-  const fromNWS = reader(NWS_COLORS), fromIEM = reader(IEM_COLORS);
+  const fromNWS = reader(NWS_COLORS), fromIEM = reader(IEM_COLORS), solid = reader(RAIN_COLORS), fromRain = c => { const a = c >>> 24; return a > 200 ? solid(c) : a < 20 ? NONE : Math.round((a < 100 ? (a - 73) / 5.3 : 5 + (a - 100) / 10) * 2 + 64); }; // below 15 dBZ, how see-through it is tells the strength
   // Two ways the numbers are laid out, both in blocks of `side` by `side`. `to` turns a map position into a block position, and `from` turns it back.
-  const tiles = { side: 256, soft: .5, area: [[-134, 53], [-60, 21]].map(merc), level: z => clamp(Math.floor(z + 1.5), 0, 6), to: (L, [x, y]) => [x * 2 ** L, y * 2 ** L], from: (L, [x, y]) => [x / 2 ** L, y / 2 ** L], ask: (f, L, x, y) => f.url(L, x, y) };
+  // `keep` says which side of the `turf` line to draw: 1 inside, -1 outside.
+  const tiles = (side, top, area) => ({ side, soft: .5, area, level: z => clamp(Math.round(z + Math.log2(512 / side)), 0, top), to: (L, [x, y]) => [x * 2 ** L, y * 2 ** L], from: (L, [x, y]) => [x / 2 ** L, y / 2 ** L], ask: (f, L, x, y) => f.url(L, x, y) });
   function squares(area) { // the Weather Service's own grid, a number every hundredth of a degree, or every 2, 4, 8... hundredths from farther out
     const lon = TURF[area].map(p => p[0]), lat = TURF[area].map(p => p[1]), W = Math.min(...lon), N = Math.max(...lat), wide = Math.round((Math.max(...lon) - W) * 100), tall = Math.round((N - Math.min(...lat)) * 100), size = L => 5.12 * 2 ** L;
-    return { side: 512, soft: .5, turf: area, area: [merc([W, N]), merc([W + wide / 100, N - tall / 100])], level: z => Math.max(0, Math.ceil(5.1 - z)),
+    return { side: 512, soft: .5, turf: area, keep: 1, area: [merc([W, N]), merc([W + wide / 100, N - tall / 100])], level: z => Math.max(0, Math.ceil(5.1 - z)),
       to: (L, [x, y]) => [(x * 360 - 180 - W) / size(L), (N - Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI) / size(L)],
       from: (L, [x, y]) => merc([W + x * size(L), Math.max(-85, N - y * size(L))]),
       ask(f, L, x, y) { const k = 2 ** L, w = Math.min(512, Math.ceil(wide / k) - x * 512), h = Math.min(512, Math.ceil(tall / k) - y * 512), west = W + x * size(L), north = N - y * size(L); return f.url(w, h, [west, north - h * k / 100, west + w * k / 100, north].map(v => +v.toFixed(2))); } };
   }
   const blocks = new Map(); let held = 0, halt = new AbortController(); // numbers already read, newest last
   const ask = async (url, stopper, tries) => { for (let n = 1; ; n++) try { const r = await fetch(url, { signal: AbortSignal.any([stopper.signal, AbortSignal.timeout(8000)]) }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.arrayBuffer(); } catch (e) { if (n >= tries || stopper.signal.aborted) throw e; await wait(300 * n); } };
+  const blanks = {}, nothing = n => blanks[n] ??= new Uint8Array(n * n).fill(NONE), weight = d => Object.values(blanks).includes(d) ? 0 : d.length; // dry blocks all share one
   function block(F, L, x, y) {
     const url = F.ask(F, L, x, y); let got = blocks.get(url);
     if (got) { blocks.delete(url); blocks.set(url, got); return got; } // used again, so keep it longer
-    got = readBlock(F, L, x, y, url).then(data => { blocks.set(url, data); held += data.length; for (const [old, d] of blocks) { if (held < 6e7) break; if (d.length) { blocks.delete(old); held -= d.length; } } return data; }, e => { blocks.delete(url); throw e; });
+    got = readBlock(F, L, x, y, url).then(data => { blocks.set(url, data); held += weight(data); for (const [old, d] of blocks) { if (held < 6e7) break; if (d.length) { blocks.delete(old); held -= weight(d); } } return data; }, e => { blocks.delete(url); throw e; });
     blocks.set(url, got); return got;
   }
   async function readBlock(F, L, x, y, url) {
-    const n = F.side, P = LINE[F.turf], side = P ? sideOf(P, [...F.from(L, [x, y]), ...F.from(L, [x + 1, y + 1])]) : 'in', out = new Uint8Array(n * n).fill(NONE); if (side === 'out') return out;
+    const n = F.side, P = LINE[F.turf], side = P && sideOf(P, [...F.from(L, [x, y]), ...F.from(L, [x + 1, y + 1])]); if (side === (F.keep > 0 ? 'out' : 'in')) return nothing(n); // all of it belongs to the other radar
     const im = await createImageBitmap(new Blob([await ask(url, halt, 4)])), g = new OffscreenCanvas(n, n).getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
-    if (side === 'both') { g.globalCompositeOperation = 'destination-in'; g.beginPath(); for (const p of P) { const [u, v] = F.to(L, p); g.lineTo((u - x) * n, (v - y) * n); } g.fill(); } // the rest belongs to RainViewer
-    const px = new Uint32Array(g.getImageData(0, 0, n, n).data.buffer); let c = 0, v = NONE; for (let i = 0; i < px.length; i++) { if (px[i] !== c) v = F.read(c = px[i]); out[i] = v; } return out;
+    const px = new Uint32Array(g.getImageData(0, 0, n, n).data.buffer), out = new Uint8Array(n * n); let c = 0, v = NONE, wet = false;
+    for (let i = 0; i < px.length; i++) { if (px[i] !== c) { v = F.read(c = px[i]); wet ||= v > NONE; } out[i] = v; } return wet ? out : nothing(n);
   }
-  function cover(f) { // gather the blocks that fill the map as it is now
-    const F = f.feed, L = F.level(map.getZoom()), b = map.getBounds(), [lo, hi] = F.area, turn = Math.round((merc([map.getCenter().lng, 0])[0] - (lo[0] + hi[0]) / 2)), all = b.getEast() - b.getWest() > 180;
-    const a = F.to(L, [merc([b.getWest(), 0])[0] - turn, merc([0, b.getNorth()])[1]]), z = F.to(L, [merc([b.getEast(), 0])[0] - turn, merc([0, b.getSouth()])[1]]), first = F.to(L, lo).map(v => Math.floor(v + 1e-6)), last = F.to(L, hi).map(v => Math.ceil(v - 1e-6) - 1), rim = 3 / F.side;
-    const from = first.map((v, i) => all ? v : Math.max(v, Math.floor(a[i] - rim))), to = last.map((v, i) => all ? v : Math.min(v, Math.floor(z[i] + rim))), key = [L, ...from, ...to].join(); if (f.sheet?.key === key) return;
-    const [nx, ny] = to.map((v, i) => Math.max(0, v - from[i] + 1)), sheet = { key, L, x: from[0], y: from[1], nx, ny, left: 0, fresh: [] };
-    if (f.sheet && !f.sheet.left && f.sheet.L !== L) { if (f.before) spent.push(f.before.tex); f.before = f.sheet; } else if (f.sheet) spent.push(f.sheet.tex); // keep the old picture up until a new level of detail is complete
-    f.sheet = sheet;
+  const part = feed => ({ feed, sheet: null, before: null }), parts = f => [f?.world, f?.main].filter(Boolean); // a moment in time is made of one or two of these
+  function cover(p) { // gather the blocks that fill the map as it is now
+    const F = p.feed, L = F.level(map.getZoom()), b = map.getBounds(), [lo, hi] = F.area, west = merc([b.getWest(), 0])[0], east = merc([b.getEast(), 0])[0], every = east - west > .5, turn = every ? 0 : Math.round((west + east - lo[0] - hi[0]) / 2), rim = 3 / F.side;
+    const a = F.to(L, [west - turn, merc([0, b.getNorth()])[1]]), z = F.to(L, [east - turn, merc([0, b.getSouth()])[1]]), first = F.to(L, lo).map(v => Math.floor(v + 1e-6)), last = F.to(L, hi).map(v => Math.ceil(v - 1e-6) - 1), endless = i => !i && F.round;
+    const from = first.map((v, i) => every ? v : Math.max(endless(i) ? -Infinity : v, Math.floor(a[i] - rim))), to = last.map((v, i) => every ? v : Math.min(endless(i) ? Infinity : v, Math.floor(z[i] + rim))), key = [L, turn, every, ...from, ...to].join(); if (p.sheet?.key === key) return;
+    const [nx, ny] = to.map((v, i) => Math.max(0, v - from[i] + 1)), sheet = { key, L, turn, every, x: from[0], y: from[1], nx, ny, left: 0, fresh: [] }, belt = 2 ** L;
+    if (p.sheet && !p.sheet.left && p.sheet.L !== L) { if (p.before) spent.push(p.before.tex); p.before = p.sheet; } else if (p.sheet) spent.push(p.sheet.tex); // keep the old picture up until a new level of detail is complete
+    p.sheet = sheet;
     for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
-      const got = block(F, L, from[0] + x, from[1] + y), put = data => sheet.fresh.push([x, y, data]); if (got.length) { put(got); continue; }
+      const X = from[0] + x, got = block(F, L, F.round ? (X % belt + belt) % belt : X, from[1] + y), put = data => { if (data !== nothing(F.side)) sheet.fresh.push([x, y, data]); }; if (got.length) { put(got); continue; }
       sheet.left++; got.then(put, () => { sheet.key = ''; sheet.lost = true; }).then(() => { // a block that failed is asked for again next time
-        if (f.sheet !== sheet || --sheet.left) return map.triggerRepaint(); map.triggerRepaint(); if (f === frames[shown] && shown === i) label();
-        if (sheet.lost) setTimeout(() => { if (f.sheet === sheet && f === frames[shown]) cover(f); }, 6000);
+        const showing = () => p.sheet === sheet && parts(frames[shown]).includes(p); map.triggerRepaint(); if (--sheet.left) return; if (shown === i && showing()) label();
+        if (sheet.lost) setTimeout(() => showing() && cover(p), 6000);
       });
     }
     map.triggerRepaint();
   }
   const spent = []; // pictures the graphics chip can forget
-  function drop(f) { for (const s of [f.sheet, f.before]) if (s?.tex) spent.push(s.tex); f.sheet = f.before = null; }
+  function drop(f) { for (const p of parts(f)) { for (const s of [p.sheet, p.before]) if (s?.tex) spent.push(s.tex); p.sheet = p.before = null; } }
   const crisp = { id: 'crisp', type: 'custom',
     onAdd(_, gl) {
       const build = (kind, text) => { const s = gl.createShader(kind); gl.shaderSource(s, '#version 300 es\nprecision highp float; precision highp sampler2D;' + text); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader'); return s; }, p = this.program = gl.createProgram();
-      gl.attachShader(p, build(gl.VERTEX_SHADER, 'in vec4 at; in vec2 spot; out vec2 px; void main() { gl_Position = at; px = spot; }'));
+      gl.attachShader(p, build(gl.VERTEX_SHADER, 'in vec4 at; in vec4 spot; out vec2 px, here; void main() { gl_Position = at; px = spot.xy; here = spot.zw; }'));
       gl.attachShader(p, build(gl.FRAGMENT_SHADER, `
-        uniform sampler2D data, bands; uniform vec2 size; uniform float soft, opacity; in vec2 px; out vec4 color;
+        uniform sampler2D data, bands; uniform vec2 size, line[32]; uniform float soft, opacity, keep; uniform int corners, row; in vec2 px, here; out vec4 color;
         float read(vec2 p) { // a smooth surface through the numbers (a cubic B-spline, from four blended reads)
           vec2 i = floor(p - .5), f = p - .5 - i, g = 1. - f, a = g * g * g / 6., b = (4. - 6. * f * f + 3. * f * f * f) / 6., d = f * f * f / 6., l = a + b, r = 1. - l;
           vec4 t = vec4(i - .5 + b / l, i + 1.5 + d / r) / size.xyxy;
@@ -836,59 +839,66 @@ const radar = (() => {
           float s = 255. * (soft > 0. ? (read(px + soft) + read(px - soft) + read(px + vec2(soft, -soft)) + read(px + vec2(-soft, soft))) / 4. : read(px));
           float w = max(fwidth(s), 1e-3), edge = clamp((s - ${FLOOR}.) / w + .5, 0., 1.); // w: how much the strength changes across one dot of the screen
           float n = floor(s / ${BAND}. + .5), t = clamp((s - n * ${BAND}.) / w + .5, 0., 1.);
-          color = mix(texelFetch(bands, ivec2(int(n) - 1, 0), 0), texelFetch(bands, ivec2(int(n), 0), 0), t) * edge * opacity;
+          if (edge == 0.) discard;
+          bool inside = false; vec2 p = vec2(fract(here.x), here.y); // the two radars meet along a line, and each stops exactly there
+          for (int i = 0; i < corners; i++) { vec2 a = line[i], b = line[(i + 1) % corners]; if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside; }
+          if (corners > 0 && inside != (keep > 0.)) discard;
+          color = mix(texelFetch(bands, ivec2(int(n) - 1, row), 0), texelFetch(bands, ivec2(int(n), row), 0), t) * edge * opacity;
         }`));
       gl.bindAttribLocation(p, 0, 'at'); gl.bindAttribLocation(p, 1, 'spot'); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'program'); this.mesh = null;
     },
     ready(gl) { // everything else waits for the first drawing, when the map expects its settings to change
-      const p = this.program; this.at = Object.fromEntries(['data', 'bands', 'size', 'soft', 'opacity'].map(n => [n, gl.getUniformLocation(p, n)])); this.mesh = gl.createVertexArray(); this.points = gl.createBuffer();
-      gl.bindVertexArray(this.mesh); gl.bindBuffer(gl.ARRAY_BUFFER, this.points); for (const [i, n, at] of [[0, 4, 0], [1, 2, 16]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 24, at); } gl.bindVertexArray(null);
-      this.bands = this.texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, BANDS.length, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(BANDS.flatMap(c => [...c, 255])));
+      const p = this.program; this.at = Object.fromEntries(['data', 'bands', 'size', 'soft', 'opacity', 'line', 'corners', 'keep', 'row'].map(n => [n, gl.getUniformLocation(p, n)])); this.mesh = gl.createVertexArray(); this.points = gl.createBuffer();
+      gl.bindVertexArray(this.mesh); gl.bindBuffer(gl.ARRAY_BUFFER, this.points); for (const i of [0, 1]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, i * 16); } gl.bindVertexArray(null);
+      this.bands = this.texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, BANDS.length, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([1, .45].flatMap(k => BANDS.flatMap((c, n) => [...c, 255].map(v => n * BAND < SURE ? v * k : v)))));
     },
     texture(gl, how) { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, how], [gl.TEXTURE_MAG_FILTER, how], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; },
     render(gl, { defaultProjectionData: { mainMatrix: M } }) {
       if (!this.mesh) this.ready(gl); for (const t of spent.splice(0)) if (t) gl.deleteTexture(t);
-      const f = frames[shown], F = f?.feed; if (!f?.sheet) return; const n = F.side, s = f.sheet;
-      if (s.nx * s.ny) { // hand over what has arrived since last time
+      for (const p of parts(frames[shown])) if (p.sheet) this.draw(gl, M, p);
+    },
+    draw(gl, M, p) {
+      const F = p.feed, n = F.side, s = p.sheet, b = map.getBounds(), [lo, hi] = F.area, west = merc([b.getWest(), 0])[0], east = merc([b.getEast(), 0])[0];
+      if (s.fresh.length) { // hand over what has arrived since last time
         if (s.tex) gl.bindTexture(gl.TEXTURE_2D, s.tex); else { s.tex = this.texture(gl, gl.LINEAR); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, s.nx * n, s.ny * n, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(s.nx * s.ny * n * n).fill(NONE)); }
         for (const [x, y, data] of s.fresh.splice(0)) gl.texSubImage2D(gl.TEXTURE_2D, 0, x * n, y * n, n, n, gl.RED, gl.UNSIGNED_BYTE, data);
       }
-      if (!s.left && f.before) { gl.deleteTexture(f.before.tex); f.before = null; }
-      const now = f.before || s, b = map.getBounds(), [lo, hi] = F.area, rows = F.turf ? 48 : 1, points = []; if (!now.tex) return;
-      for (let turn = Math.ceil(merc([b.getWest(), 0])[0] - hi[0]); turn <= merc([b.getEast(), 0])[0] - lo[0]; turn++) { // more than one world can be in view
-        const strip = []; for (let r = 0; r <= rows; r++) for (const c of [0, 1]) { const [x, y] = F.from(now.L, [now.x + c * now.nx, now.y + r / rows * now.ny]); strip.push([...[0, 1, 2, 3].map(k => M[k] * (x + turn) + M[k + 4] * y + M[k + 12]), c * now.nx * n, r / rows * now.ny * n]); }
+      if (!s.left && p.before) { if (p.before.tex) gl.deleteTexture(p.before.tex); p.before = null; }
+      const now = p.before || s, rows = F.keep > 0 ? 48 : 1, points = [], P = LINE[F.turf]; if (!now.tex) return;
+      const calm = !P || (west - now.turn >= 0 && east - now.turn <= 1 && sideOf(P, [west - now.turn, merc([0, b.getNorth()])[1], east - now.turn, merc([0, b.getSouth()])[1]]) === (F.keep > 0 ? 'in' : 'out')); // the line isn't in view
+      for (let turn = now.every ? Math.ceil(west - hi[0]) : now.turn; turn <= (now.every ? east - lo[0] : now.turn); turn++) { // more than one world can be in view
+        const strip = []; for (let r = 0; r <= rows; r++) for (const c of [0, 1]) { const [x, y] = F.from(now.L, [now.x + c * now.nx, now.y + r / rows * now.ny]); strip.push([...[0, 1, 2, 3].map(k => M[k] * (x + turn) + M[k + 4] * y + M[k + 12]), c * now.nx * n, r / rows * now.ny * n, x, y]); }
         points.push(strip[0], ...strip, strip.at(-1)); // doubled ends keep the strips apart
       }
       gl.useProgram(this.program); gl.bindVertexArray(this.mesh); gl.bindBuffer(gl.ARRAY_BUFFER, this.points); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(points.flat()), gl.STREAM_DRAW);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.bands); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, now.tex);
-      gl.uniform1i(this.at.data, 0); gl.uniform1i(this.at.bands, 1); gl.uniform2f(this.at.size, now.nx * n, now.ny * n); gl.uniform1f(this.at.soft, F.soft); gl.uniform1f(this.at.opacity, RADAR_OPACITY);
+      gl.uniform1i(this.at.data, 0); gl.uniform1i(this.at.bands, 1); gl.uniform1i(this.at.row, F.faint || 0); gl.uniform2f(this.at.size, now.nx * n, now.ny * n); gl.uniform1f(this.at.soft, F.soft); gl.uniform1f(this.at.opacity, RADAR_OPACITY);
+      gl.uniform1i(this.at.corners, calm ? 0 : P.length); gl.uniform1f(this.at.keep, F.keep || 0); if (!calm) gl.uniform2fv(this.at.line, P.flat());
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, points.length); gl.bindVertexArray(null);
     } };
 
   const center = () => [app.place.lon, app.place.lat], here = () => ({ type: 'Point', coordinates: center() });
   const id = n => 'f' + n;
   function arm(n) { // add a frame, or wake it up, so that its picture loads
-    if (n < 0 || n >= frames.length) return; const f = frames[n]; if (f.feed) cover(f); if (armed.has(n)) return;
-    if (!f.feed) lay(id(n), f.src); if (frames[n].world) lay('w' + n, frames[n].world);
-    armed.add(n);
+    if (n < 0 || n >= frames.length) return; const f = frames[n]; parts(f).forEach(cover); if (armed.has(n)) return;
+    if (f.src) lay(id(n), f.src); armed.add(n);
   }
   function lay(key, src) {
     if (map.getSource(key)) return map.setLayoutProperty(key, 'visibility', 'visible');
     map.addSource(key, src); map.addLayer({ id: key, type: 'raster', source: key, paint: { 'raster-opacity': 0, 'raster-fade-duration': 0, 'raster-opacity-transition': { duration: 0 } } }, 'county');
   }
-  const both = (n, act) => { for (const key of [id(n), 'w' + n]) if (map.getLayer(key)) act(key); }, glow = (n, v) => both(n, key => map.setPaintProperty(key, 'raster-opacity', v));
+  const both = (n, act) => { if (map.getLayer(id(n))) act(id(n)); }, glow = (n, v) => both(n, key => map.setPaintProperty(key, 'raster-opacity', v));
   function join(world) { // give each radar frame the rest of the world from the same moment
-    for (const f of all) if (!f.ahead) { const w = world.reduce((a, b) => Math.abs(b.t - f.t) < Math.abs(a.t - f.t) ? b : a); if (Math.abs(w.t - f.t) < 11 * MIN) f.world = w.src; }
-    for (const n of armed) if (frames[n]?.world) lay('w' + n, frames[n].world);
-    if (shown >= 0) glow(shown, RADAR_OPACITY);
+    for (const f of all) if (!f.ahead) { const w = world.reduce((a, b) => Math.abs(b.t - f.t) < Math.abs(a.t - f.t) ? b : a); if (Math.abs(w.t - f.t) < 11 * MIN) f.world = part(w.main.feed); }
+    for (const n of armed) if (frames[n]?.world) cover(frames[n].world);
   }
-  const ready = n => armed.has(n) && (frames[n].feed ? !frames[n].sheet.left : map.isSourceLoaded(id(n)));
+  const ready = n => armed.has(n) && (frames[n].main ? !frames[n].main.sheet.left : map.isSourceLoaded(id(n)));
   function rest() { for (const n of [...armed]) if (n !== shown && n !== i) { both(n, key => map.setLayoutProperty(key, 'visibility', 'none')); drop(frames[n]); armed.delete(n); } } // idle frames shouldn't reload while you pan
   function reveal(n) { if (shown === n) return; if (shown >= 0) glow(shown, 0); glow(n, RADAR_OPACITY); shown = n; map.triggerRepaint(); }
   function label(loading) {
-    const f = frames[i]; if (!f) return; const t = f.t + offset(), gap = Math.max(1, Math.round((f.t - (app.saved ? app.saved.now : Date.now())) / MIN) * (f.ahead ? 1 : -1)), h = Math.floor(gap / 60), m = gap % 60;
+    const f = frames[i]; if (!f) return; const lost = parts(f).some(p => p.sheet?.lost), t = f.t + offset(), gap = Math.max(1, Math.round((f.t - (app.saved ? app.saved.now : Date.now())) / MIN) * (f.ahead ? 1 : -1)), h = Math.floor(gap / 60), m = gap % 60;
     $('rt').textContent = clock(Math.floor(t / MIN) * MIN); $('rt').parentElement.classList.toggle('fc', !!f.ahead);
-    $('rs').textContent = loading ? 'Loading' : f.ahead && !f.sheet?.lost ? `Forecast, ${h ? h + ' h ' : ''}${m ? m + ' min ' : ''}ahead` : blind ? 'No radar in this area' : f.sheet?.lost ? 'Some radar didn\'t load' : i === nowI ? 'Latest radar' : `Radar, ${gap} min ago`;
+    $('rs').textContent = loading ? 'Loading' : f.ahead && !lost ? `Forecast, ${h ? h + ' h ' : ''}${m ? m + ' min ' : ''}ahead` : blind ? 'No radar in this area' : lost ? "Some radar didn't load" : i === nowI ? 'Latest radar' : `Radar, ${gap} min ago`;
     slider.value = f.t; slider.setAttribute('aria-valuetext', $('rt').textContent + ', ' + $('rs').textContent);
   }
   async function show(n, patience = 9000) { // resolves true once the frame is really on screen
@@ -931,9 +941,9 @@ const radar = (() => {
     await first; for (let n = nowI - 1; n >= 0 && !playing && me === turn; n--) { arm(n); await wait(120); } // have the past hour ready to play
   }
   function gestures() { const on = wide.matches || box.classList.contains('full'); for (const h of ['dragPan', 'scrollZoom', 'touchZoomRotate', 'doubleClickZoom', 'keyboard']) map[h][on ? 'enable' : 'disable'](); map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation(); }
-  function legend() { // explain the colours that are actually in view
+  function legend() { // the gray for "no radar" only shows outside the Weather Service's lines
     if (!map) return; const b = map.getBounds(), [x0, y0] = merc([b.getWest(), b.getNorth()]), [x1, y1] = merc([b.getEast(), b.getSouth()]), k = Math.floor((x0 + x1) / 2), P = LINE[area];
-    $('key').dataset.side = area === 'saved' ? 'in' : P ? sideOf(P, [x0 - k, y0, x1 - k, y1]) : 'out'; $('key').firstChild.textContent = area === 'conus' ? 'US, Canada' : 'US';
+    $('key').dataset.side = area === 'saved' ? 'in' : P ? sideOf(P, [x0 - k, y0, x1 - k, y1]) : 'out';
   }
   function full(on) { box.classList.toggle('full', on); document.body.style.overflow = on ? 'hidden' : ''; for (const n of document.querySelectorAll('main>:not(#radar):not(style)')) n.inert = on; if (map) { map.resize(); gestures(); } $(on ? 'shut' : 'open').focus({ preventScroll: true }); }
   async function begin() {
@@ -941,14 +951,6 @@ const radar = (() => {
       area = app.saved ? 'saved' : region(app.place);
       const early = list(); early.catch(() => {}); // ask for radar times while the map library loads
       await Promise.all([loadLib(), document.fonts.load('600 16px "Overpass Semibold"')]);
-      maplibregl.addProtocol('rain', async (req, stopper) => { // RainViewer's pictures, minus the part that the Weather Service covers
-        const [url, turf] = req.url.split('#'), P = LINE[turf], [z, x, y] = url.match(/\/512\/(\d+)\/(\d+)\/(\d+)\//).slice(1).map(Number), k = 2 ** z, side = P ? sideOf(P, [x / k, y / k, (x + 1) / k, (y + 1) / k]) : 'out';
-        if (side === 'in') return { data: await createImageBitmap(new ImageData(1, 1)) }; // nothing of this one is needed, so don't ask for it
-        const data = await ask('https' + url.slice(4), stopper, 2); if (side === 'out') return { data };
-        const im = await createImageBitmap(new Blob([data])), c = new OffscreenCanvas(im.width, im.height), g = c.getContext('2d'); g.drawImage(im, 0, 0);
-        g.globalCompositeOperation = 'destination-out'; g.beginPath(); for (const p of P) g.lineTo((p[0] * k - x) * c.width, (p[1] * k - y) * c.height); g.fill();
-        return { data: await createImageBitmap(c) };
-      });
       const b = app.saved?.radar.box;
       map = new maplibregl.Map({ container: 'gl', style: await style(), center: center(), zoom: RADAR_ZOOM, minZoom: b ? 3.5 : .5, maxZoom: 11, maxBounds: b && [[b[0], b[1]], [b[2], b[3]]], dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false, fadeDuration: 0 });
       map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: app.saved ? 'Map: U.S. Census Bureau, Natural Earth, GeoNames. Radar: NWS, NOAA' : 'Radar: NWS, NOAA, Iowa State. <a href="https://www.rainviewer.com/" target="_blank">Weather data by RainViewer</a>' }));
@@ -956,8 +958,8 @@ const radar = (() => {
       const credit = $('gl').querySelector('.maplibregl-ctrl-attrib'); credit?.classList.remove('maplibregl-compact-show'); credit?.removeAttribute('open');
       const strip = BANDS.slice(14, 35); $('key').querySelector('i').style.background = `linear-gradient(90deg,${strip.map((c, n) => `rgb(${c}) ${n / strip.length * 100}% ${(n + 1) / strip.length * 100}%`)})`;
       await new Promise(ok => map.once('style.load', ok)); map.addLayer(crisp, 'county'); up = true;
-      map.on('webglcontextrestored', () => map.once('style.load', () => { for (const f of all) f.sheet = f.before = null; spent.length = 0; map.addLayer(crisp, 'county'); armed.forEach(arm); })); // phones can take the graphics chip away from a page that's been in the background
-      gestures(); map.on('moveend', () => { legend(); for (const n of armed) if (frames[n]?.feed) cover(frames[n]); }); map.on('move', () => { if (frames[shown]?.feed) cover(frames[shown]); }); map.on('movestart', e => { if (e.originalEvent && !playing) rest(); });
+      map.on('webglcontextrestored', () => map.once('style.load', () => { for (const f of all) for (const p of parts(f)) p.sheet = p.before = null; spent.length = 0; map.addLayer(crisp, 'county'); armed.forEach(arm); })); // phones can take the graphics chip away from a page that's been in the background
+      gestures(); map.on('moveend', () => { legend(); for (const n of armed) parts(frames[n]).forEach(cover); }); map.on('move', () => parts(frames[shown]).forEach(cover)); map.on('movestart', e => { if (e.originalEvent && !playing) rest(); });
       wide.addEventListener('change', () => { gestures(); map.resize(); }); new ResizeObserver(() => map.resize()).observe($('map'));
       const recolor = async () => { const s = await style(); for (const l of s.layers) for (const [k, v] of Object.entries(l.paint || {})) if (/color|raster/.test(k)) map.setPaintProperty(l.id, k, v); };
       darkQ.addEventListener('change', recolor); new MutationObserver(recolor).observe(document.documentElement, { attributeFilter: ['data-theme'] });
