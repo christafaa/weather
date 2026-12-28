@@ -647,8 +647,7 @@ const radar = (() => {
     const d = await get('https://api.rainviewer.com/public/weather-maps.json');
     return d.radar.past.map(f => ({ t: f.time * 1000, src: { type: 'raster', tileSize: 512, maxzoom: 7, tiles: [`rain${d.host.slice(5)}${f.path}/512/{z}/{x}/{y}/2/1_0.png#${turf}`] } }));
   }
-  const gaps = () => [`rain://tilecache.rainviewer.com/v2/coverage/0/512/{z}/{x}/{y}/0/0_0.png#${region(app.place)}`]; // RainViewer's own map of where it has no radar
-  async function hasRadar(p) {
+  async function hasRadar(p) { // RainViewer publishes a map of where it has none
     const z = 6, [x, y] = merc([p.lon, p.lat]).map(v => v * 2 ** z), [tx, ty] = [x, y].map(Math.floor), g = new OffscreenCanvas(1, 1).getContext('2d');
     const im = await createImageBitmap(await (await fetch(`https://tilecache.rainviewer.com/v2/coverage/0/256/${z}/${tx}/${ty}/0/0_0.png`)).blob());
     g.drawImage(im, (tx - x) * im.width, (ty - y) * im.height); return g.getImageData(0, 0, 1, 1).data[3] < 128;
@@ -673,7 +672,7 @@ const radar = (() => {
   async function style() { // the preview ships its own small map file, the live app uses OpenFreeMap's tiles
     const c = ink(), own = app.saved ? await get('map.json', { tries: 1 }) : null, is = (...k) => ['in', ['get', 'class'], ['literal', k]], dry = ['!=', ['get', 'maritime'], 1], rank = ['coalesce', ['get', 'rank'], 20], level = ['coalesce', ['get', 'admin_level'], 99], grow = (a, x, b, y) => ['interpolate', ['linear'], ['zoom'], a, x, b, y];
     const L = (id, type, from, more) => own ? { id, type, source: from, ...more } : { id, type, source: 'osm', 'source-layer': from, ...more };
-    return { version: 8, sources: { here: { type: 'geojson', data: here() }, ...(own ? Object.fromEntries(Object.entries(own).map(([k, data]) => [k, { type: 'geojson', data }])) : { osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' }, gaps: { type: 'raster', tileSize: 512, maxzoom: 7, tiles: gaps() } }) }, layers: [
+    return { version: 8, sources: { here: { type: 'geojson', data: here() }, ...(own ? Object.fromEntries(Object.entries(own).map(([k, data]) => [k, { type: 'geojson', data }])) : { osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' }, gaps: { type: 'raster', tileSize: 512, maxzoom: 7, tiles: ['https://tilecache.rainviewer.com/v2/coverage/0/512/{z}/{x}/{y}/0/0_0.png'] } }) }, layers: [
       { id: 'back', type: 'background', paint: { 'background-color': own ? c.water : c.land } },
       own ? L('land', 'fill', 'land', { paint: { 'fill-color': c.land } }) : L('water', 'fill', 'water', { paint: { 'fill-color': c.water } }),
       ...(own ? [] : [L('street', 'line', 'transportation', { minzoom: 9.5, filter: is('primary', 'secondary'), paint: { 'line-color': c.road, 'line-width': grow(9.5, .6, 13, 3) } })]),
@@ -801,7 +800,7 @@ const radar = (() => {
   return {
     fail,
     start() { if (started) { if (map && (listed.key !== keyOf(app.place) || (!playing && Date.now() - touched > 2 * MIN && Date.now() - listed.at > 4 * MIN))) refresh().catch(() => frames.length || fail()); return; } started = true; begin(); },
-    move() { turn++; if (map) { clear(); frames = all = []; map.getSource('gaps')?.setTiles(gaps()); map.jumpTo({ center: center(), zoom: RADAR_ZOOM }); pin.setLngLat(center()); map.getSource('here')?.setData(here()); $('rs').textContent = 'Loading'; } },
+    move() { turn++; if (map) { clear(); frames = all = []; map.jumpTo({ center: center(), zoom: RADAR_ZOOM }); pin.setLngLat(center()); map.getSource('here')?.setData(here()); $('rs').textContent = 'Loading'; } },
   };
 })();
 
