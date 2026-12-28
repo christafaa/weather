@@ -128,6 +128,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 .land{position:relative;touch-action:pan-y;cursor:crosshair;user-select:none;-webkit-user-select:none}
 .land svg{width:100%;height:auto;overflow:hidden}
 .cur{position:absolute;top:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px #0009;pointer-events:none}
+.cur::after{content:"";box-sizing:border-box;position:absolute;left:1px;top:var(--y);width:14px;height:14px;margin:-7px;border-radius:50%;background:#fff;border:3.5px solid var(--red);box-shadow:0 0 0 1px #0009}
 .hrs{display:grid;line-height:1.25;padding-top:2px}
 .hrs div{padding-left:5px}.hrs small{display:block;font-size:13px;color:var(--soft);white-space:nowrap}.hrs b{display:block;font-size:18px}.hrs em{font-style:normal;font-size:14px;font-weight:600;color:var(--rain)}
 </style>
@@ -375,7 +376,7 @@ function dayWord(d) {
   return share('fog') > .4 ? 'Fog' : share('clear') >= .6 ? 'Sunny' : share('over', 'fog', 'rain') >= .65 ? 'Cloudy' : 'Partly sunny';
 }
 
-/* ---------- drawing: sky stripes over a hill of temperature ---------- */
+/* ---------- drawing: stripes of sky with the temperature as a red line ---------- */
 const seeded = n => () => (n = (n * 16807) % 2147483647) / 2147483647;
 function marks(h, x, w, y0, y1, rnd, { size = 12, most = 9, alpha = .62 } = {}) { // rain slants with the wind, as seen facing north
   const slant = -Math.sin(h.dir * Math.PI / 180) * Math.min(h.gust / 55, 1) * .9; let d = '';
@@ -394,28 +395,30 @@ function marks(h, x, w, y0, y1, rnd, { size = 12, most = 9, alpha = .62 } = {}) 
   return '';
 }
 function landscape(box, hs, label, readEl, rest) {
-  const W = Math.round(box.clientWidth) || 390, n = hs.length, w = W / n, H = 150, rnd = seeded(97);
-  const lo = Math.min(...hs.map(h => h.temp)), hi = Math.max(...hs.map(h => h.temp)), range = Math.max(hi - lo, 16), base = lo - (range - (hi - lo)) * .12;
-  const hillY = t => 140 - (t - base) / range * 62, mid = i => (i + .5) * w;
-  const pts = [[0, hillY(hs[0].temp)], ...hs.map((h, i) => [mid(i), hillY(h.temp)]), [W, hillY(hs[n - 1].temp)]];
-  let hill = `M0 ${H}L0 ${pts[0][1].toFixed(1)}`;
+  const W = Math.round(box.clientWidth) || 390, n = hs.length, w = W / n, H = 144, rnd = seeded(97);
+  const lo = Math.min(...hs.map(h => h.temp)), hi = Math.max(...hs.map(h => h.temp)), range = Math.max(hi - lo, 16), base = (hi + lo - range) / 2;
+  const lineY = t => 126 - (t - base) / range * 68, mid = i => (i + .5) * w;
+  const pts = [[0, lineY(hs[0].temp)], ...hs.map((h, i) => [mid(i), lineY(h.temp)]), [W, lineY(hs[n - 1].temp)]];
+  let line = `M0 ${pts[0][1].toFixed(1)}`;
   const tilt = i => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; return (b[1] - a[1]) / (b[0] - a[0] || 1); };
-  for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], dx = (b[0] - a[0]) / 3; hill += `C${[a[0] + dx, a[1] + tilt(i - 1) * dx, b[0] - dx, b[1] - tilt(i) * dx, b[0], b[1]].map(v => v.toFixed(1)).join(' ')}`; }
+  for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], dx = (b[0] - a[0]) / 3; line += `C${[a[0] + dx, a[1] + tilt(i - 1) * dx, b[0] - dx, b[1] - tilt(i) * dx, b[0], b[1]].map(v => v.toFixed(1)).join(' ')}`; }
   let s = hs.map((h, i) => `<rect x="${(i * w - .3).toFixed(2)}" width="${(w + .6).toFixed(2)}" height="${H}" fill="${skyOf(h)}"/>`).join('');
   for (const d of app.days.values()) { // a sun or moon where the sky is open
     for (const [at, fill, r] of [[(d.rise + d.set) / 2, '#ffd65c', 14], [(d.set + 6.4 * HOUR), '#f3efdc', 8]]) {
       const i = Math.floor((at - hs[0].ms) / HOUR); if (i >= 0 && i < n && ['clear', 'part'].includes(cover(hs[i].code))) s += `<circle cx="${clamp((at - hs[0].ms) / HOUR * w, 18, W - 18).toFixed(1)}" cy="32" r="${r}" fill="${fill}"/>`;
     }
   }
-  s += hs.map((h, i) => marks(h, i * w, w, -8, hillY(h.temp) - 6, rnd, { most: W > 700 ? 16 : 9 })).join('');
-  s += `<path d="${hill}L${W} ${H}Z" style="fill:var(--ground)"/>`;
+  s += hs.map((h, i) => marks(h, i * w, w, -8, H - 4, rnd, { most: W > 700 ? 16 : 9 })).join('');
   const k = hs.reduce((a, h, i) => h.gust > hs[a].gust ? i : a, 0);
-  if (hs[k].gust >= 35) { // a red wind flag at the strongest gust, flying downwind
-    const text = speed(hs[k].gust), fw = text.length * 8 + 20, x = mid(k), y = hillY(hs[k].temp); let dir = Math.sin(hs[k].dir * Math.PI / 180) > 0 ? -1 : 1;
+  if (hs[k].gust >= 35) { // a wind flag at the strongest gust, flying downwind
+    const text = speed(hs[k].gust), fw = text.length * 8 + 20, x = mid(k); let dir = Math.sin(hs[k].dir * Math.PI / 180) > 0 ? -1 : 1;
     if (x + dir * fw < 4 || x + dir * fw > W - 4) dir = -dir;
-    const X = d => (x + dir * d).toFixed(1), t = y - 58;
-    s += `<path d="M${X(0)} ${y + 2}V${t - 3}" stroke="#fff" stroke-width="5"/><path d="M${X(0)} ${y + 2}V${t - 2}" stroke="#c01f2d" stroke-width="2.6"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#c01f2d" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
+    const X = d => (x + dir * d).toFixed(1), t = 12;
+    s += `<path d="M${X(0)} ${H}V${t - 3}" stroke="#fff" stroke-width="4.6"/><path d="M${X(0)} ${H}V${t - 2}" stroke="#17242a" stroke-width="2.2"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#17242a" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
   }
+  const nowI = hs.findIndex(h => h.ms <= nowMs() && nowMs() < h.ms + HOUR);
+  s += `<g fill="none" stroke-linecap="round"><path d="${line}" stroke="#fff" stroke-width="7"/><path d="${line}" style="stroke:var(--red)" stroke-width="3.6"/></g>`; // white edge, so red shows on any sky
+  if (nowI >= 0) s += `<circle cx="${Math.max(12, mid(nowI)).toFixed(1)}" cy="${lineY(hs[nowI].temp).toFixed(1)}" r="7" style="fill:var(--red)" stroke="#fff" stroke-width="3"/>`;
   const step = W < 560 ? 3 : W < 1000 ? 2 : 1, cells = [];
   for (let i = 0; i < n; i += step) { const g = hs.slice(i, i + step), c = Math.max(...g.map(h => h.chance)), now = i === 0 && rest; cells.push(`<div><small>${now ? 'Now' : clock(hs[i].ms)}</small><b>${deg(hs[i].temp)}</b><em>${c >= 10 ? Math.round(c) + '%' : ''}</em></div>`); }
   const land = make('div', { className: 'land', tabIndex: 0 });
@@ -423,7 +426,7 @@ function landscape(box, hs, label, readEl, rest) {
   const words = h => `${deg(h.temp)}, feels like ${deg(h.feels)}. ` + (h.amt >= .005 ? `${CODE[h.code] || 'Rain'}, ${h.snow > .01 ? snowDepth(h.snow) : depth(h.amt)}, ${Math.round(h.chance)}% chance.` : `${CODE[h.code] || ''}${h.chance >= 10 ? `, ${Math.round(h.chance)}% chance of rain` : ''}.`) + ` Wind ${compass(h.dir)} ${speed(h.wind)}, gusts ${Math.round(app.metric ? h.gust * 1.609 : h.gust)}.`;
   const cur = make('div', { className: 'cur', hidden: true }); land.append(cur); let at = 0;
   for (const [k2, v] of Object.entries({ role: 'slider', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': n - 1, 'aria-valuenow': 0, 'aria-valuetext': clock(hs[0].ms) + ': ' + words(hs[0]) })) land.setAttribute(k2, v);
-  const pick = i => { at = clamp(i, 0, n - 1); const h = hs[at]; cur.hidden = false; cur.style.left = mid(at) + 'px'; cur.style.height = hillY(h.temp) / H * land.firstChild.clientHeight + 'px'; readEl.replaceChildren(make('b', { textContent: `${dayTag(h.ms) ? weekday(h.ms) + ' ' : ''}${clock(h.ms)}` }), ' ' + words(h)); land.setAttribute('aria-valuenow', at); land.setAttribute('aria-valuetext', readEl.textContent); };
+  const pick = i => { at = clamp(i, 0, n - 1); const h = hs[at]; cur.hidden = false; cur.style.left = mid(at) + 'px'; const tall = land.firstChild.clientHeight; cur.style.height = tall + 'px'; cur.style.setProperty('--y', lineY(h.temp) / H * tall + 'px'); readEl.replaceChildren(make('b', { textContent: `${dayTag(h.ms) ? weekday(h.ms) + ' ' : ''}${clock(h.ms)}` }), ' ' + words(h)); land.setAttribute('aria-valuenow', at); land.setAttribute('aria-valuetext', readEl.textContent); };
   const point = e => pick(Math.floor((e.clientX - land.getBoundingClientRect().left) / (land.clientWidth / n)));
   land.onpointerdown = e => { point(e); land.onpointermove = point; };
   land.onpointerup = land.onpointercancel = () => { land.onpointermove = null; };
