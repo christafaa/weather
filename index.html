@@ -215,10 +215,10 @@ const HOUR = 36e5, MIN = 6e4;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const wait = ms => new Promise(done => setTimeout(done, ms));
 const make = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-const store = (() => { // what this browser remembers, read again every time so that two open tabs don't undo each other
-  const KEY = 'weather.v1', OLD = 'skyline.v1'; let data = {}; // OLD: places and units saved before the app was renamed
-  const read = () => { try { data = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(OLD)) || data; } catch {} return data; };
-  return { get: k => read()[k], set(k, v) { read()[k] = v; try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {} } };
+const store = (() => { // what this browser remembers. Read again every time, so two open tabs don't undo each other and clearing the site's data really clears it
+  const KEY = 'weather.v1', OLD = 'skyline.v1'; let data = {}, works = true; // OLD: places and units saved before the app was renamed. works: false when this browser won't store anything
+  const read = () => { if (works) try { data = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(OLD)) || {}; } catch {} return data; };
+  return { get: k => read()[k], set(k, v) { read()[k] = v; try { localStorage.setItem(KEY, JSON.stringify(data)); works = true; } catch { works = false; } } };
 })();
 async function get(url, { tries = 2, ms = 9000, as = 'json', cache = 'default' } = {}) {
   for (let n = 1; ; n++) {
