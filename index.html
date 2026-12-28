@@ -204,6 +204,7 @@ const HOME = { name: 'Hoboken', region: 'New Jersey', cc: 'US', lat: 40.744, lon
 const REFRESH_MINUTES = 10;
 const RADAR_ZOOM = 6.4;
 const RADAR_OPACITY = 0.82;
+const SCALE = [0, 100, 20], SCALE_C = [-20, 40, 10]; // bottom, top and step of every temperature chart, in °F and °C
 
 /* ---------- small helpers ---------- */
 const $ = id => document.getElementById(id);
@@ -401,18 +402,16 @@ function marks(h, x, w, y0, y1, rnd, { size = 12, most = 9, alpha = .62 } = {}) 
   }
   return '';
 }
+function scale() { // the same for every day, so heights compare. It slides, without stretching, for places that go past either end
+  const [a, b, gap] = app.metric ? SCALE_C : SCALE, all = app.hours.map(h => unit(h.temp)), over = Math.max(...all) - b, under = a - Math.min(...all);
+  const by = over > 0 ? Math.ceil(over / gap) * gap : under > 0 ? -Math.ceil(under / gap) * gap : 0; return [a + by, b + by, gap];
+}
 let settle = null; // sends a moved dot back to the current hour
 addEventListener('pointerdown', e => { if (settle && !settle.land.contains(e.target)) settle(); }, true);
 function landscape(box, hs, label, readEl, rest) {
   box.classList.add('plot');
-  const W = Math.round(box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft)) || 344, n = hs.length, w = W / n, H = 172, rnd = seeded(97);
-  const temps = hs.map(h => unit(h.temp)), lo = Math.min(...temps), hi = Math.max(...temps); let a, b, gap;
-  for (gap of app.metric ? [2, 5, 10, 20] : [5, 10, 20, 50]) { // the scale on the left: three or four even steps around the temperatures
-    a = Math.floor(lo / gap) * gap; b = Math.ceil(hi / gap) * gap;
-    while (b - a < gap * 3) if (lo - a < b - hi) a -= gap; else b += gap;
-    if (b - a <= gap * 4) break;
-  }
-  const yOf = v => 156 - (v - a) / (b - a) * 80, mid = i => (i + .5) * w;
+  const W = Math.round(box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft)) || 344, n = hs.length, w = W / n, H = 176, rnd = seeded(97);
+  const temps = hs.map(h => unit(h.temp)), [a, b, gap] = scale(), yOf = v => 160 - (v - a) / (b - a) * 116, mid = i => (i + .5) * w;
   const pts = [[0, yOf(temps[0])], ...temps.map((t, i) => [mid(i), yOf(t)]), [W, yOf(temps[n - 1])]];
   let line = `M0 ${pts[0][1].toFixed(1)}`;
   const tilt = i => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; return (b[1] - a[1]) / (b[0] - a[0] || 1); };
@@ -431,8 +430,8 @@ function landscape(box, hs, label, readEl, rest) {
   if (hs[k].gust >= 35) { // a wind flag at the strongest gust, flying downwind
     const text = speed(hs[k].gust), fw = text.length * 8 + 20, x = mid(k); let dir = Math.sin(hs[k].dir * Math.PI / 180) > 0 ? -1 : 1;
     if (x + dir * fw < 4 || x + dir * fw > W - 4) dir = -dir;
-    const X = d => (x + dir * d).toFixed(1), t = 12;
-    s += `<path d="M${X(0)} ${H}V${t - 3}" stroke="#fff" stroke-width="4.6"/><path d="M${X(0)} ${H}V${t - 2}" stroke="#17242a" stroke-width="2.2"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#17242a" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
+    const X = d => (x + dir * d).toFixed(1), t = yOf(temps[k]) < 98 ? 130 : 12; // below the line when it runs high, above it when it runs low
+    s += `<path d="M${X(0)} ${H}V9" stroke="#fff" stroke-width="4.6"/><path d="M${X(0)} ${H}V10" stroke="#17242a" stroke-width="2.2"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#17242a" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
   }
   s += `<g class="rod" fill="none"><path d="M0 0V${H}" stroke="#17242a" stroke-opacity=".6" stroke-width="4"/><path d="M0 0V${H}" stroke="#fff" stroke-width="2"/></g>`;
   s += `<g fill="none"><path d="${line}" stroke="#fff" stroke-width="7"/><path d="${line}" style="stroke:var(--red)" stroke-width="3.6"/></g>`; // white edge, so red shows on any sky
