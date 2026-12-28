@@ -199,6 +199,7 @@ dialog article+article{border-top:1px solid var(--line);margin-top:22px}
 /* ---------- things you might want to change ---------- */
 const HOME = { name: 'Hoboken', region: 'New Jersey', cc: 'US', lat: 40.744, lon: -74.032 };
 const REFRESH_MINUTES = 10;
+const FADE_MINUTES = 120; // the chart's shading starts to change this long before sunrise and sunset, and is done this long after
 const RADAR_ZOOM = 6.4;
 const RADAR_OPACITY = 0.82;
 const SCALE = [0, 100, 20], SCALE_C = [-20, 40, 10]; // bottom, top and step of every temperature chart, in °F and °C
@@ -215,10 +216,10 @@ const store = (() => {
   try { data = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(OLD)) || {}; } catch {}
   return { get: k => data[k], set(k, v) { data[k] = v; try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {} } };
 })();
-async function get(url, { tries = 2, ms = 9000, as = 'json' } = {}) {
+async function get(url, { tries = 2, ms = 9000, as = 'json', cache = 'default' } = {}) {
   for (let n = 1; ; n++) {
     try {
-      const r = await fetch(url, { signal: AbortSignal.timeout(ms) });
+      const r = await fetch(url, { cache, signal: AbortSignal.timeout(ms) });
       if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status });
       return await r[as]();
     } catch (e) {
@@ -354,9 +355,9 @@ const sumOf = hs => hs.reduce((a, h) => ({ rain: a.rain + h.rain, snow: a.snow +
 function between(from, to) { // rain and snow due in a stretch of time, with part hours counted in part
   return sumOf(app.hours.map(h => { const part = clamp((Math.min(to, h.ms + HOUR) - Math.max(from, h.ms)) / HOUR, 0, 1); return { rain: h.rain * part, snow: h.snow * part }; }));
 }
-const tidy = n => n.toFixed(1).replace(/\.0$/, '');
-const roughRain = v => app.metric ? (v * 25.4 < 1 ? 'under 1 mm' : Math.round(v * 25.4) + ' mm') : v < .095 ? 'under 0.1 in' : tidy(v) + ' in', roughSnow = v => app.metric ? (v * 2.54 < .95 ? 'under 1 cm' : tidy(v * 2.54) + ' cm') : v < .095 ? 'under 0.1 in' : tidy(v) + ' in';
-function amountOf(kinds, { rain, snow }) { // "0.7 in", or "0.4 in of rain and 2.1 in of snow" when both fall
+const tidy = n => n.toFixed(1).replace(/\.0$/, ''), inches = n => n + (n === '1' ? ' inch' : ' inches');
+const roughRain = v => app.metric ? (v * 25.4 < 1 ? 'under 1 mm' : Math.round(v * 25.4) + ' mm') : v < .095 ? 'under 0.1 inches' : inches(tidy(v)), roughSnow = v => app.metric ? (v * 2.54 < .95 ? 'under 1 cm' : tidy(v * 2.54) + ' cm') : v < .095 ? 'under 0.1 inches' : inches(tidy(v));
+function amountOf(kinds, { rain, snow }) { // "0.7 inches", or "0.4 inches of rain and 2.1 inches of snow" when both fall
   const white = kinds.includes('snow'), only = kinds.length === 1, s = !white && !kinds.includes('storm') ? '' : snow >= (only ? .01 : .1) ? roughSnow(snow) : '';
   const r = white && only ? '' : rain >= (s ? .095 : .01) ? roughRain(rain) : '';
   return r && !white && !s ? r : s && white && only ? s : [r && r + ' of rain', s && s + ' of snow'].filter(Boolean).join(' and ');
@@ -394,7 +395,7 @@ function summary(falling) {
   const stretch = s => s.runsOn ? `from ${till(s.from)} on` : 'from ' + spanText(s.from, s.to);
   const amount = (p, from, to) => amountOf(p.kinds, between(Math.max(from, now), Math.min(to, limit)));
   const about = (p, from, to) => { const a = amount(p, from, to); return !a ? '' : /^under/.test(a) ? ', ' + a : ', about ' + a; };
-  const next = (p, from, to, when) => { // "about 3.4 in of snow until 2 AM"
+  const next = (p, from, to, when) => { // "about 3.4 inches of snow until 2 AM"
     const a = amount(p, from, to), n = name(p); return !a || /^under/.test(a) ? `${n} ${when}` : /^(snow|rain|freezing rain)$/.test(n) ? `about ${a} of ${n} ${when}` : `${n} ${when}, about ${a}`;
   };
   const again = (s, said) => { // a second spell, after a dry break
@@ -502,8 +503,15 @@ function landscape(box, hs, label, readEl) {
   let line = `M0 ${pts[0][1].toFixed(1)}`;
   const tilt = i => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; return (b[1] - a[1]) / (b[0] - a[0] || 1); };
   for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], dx = (b[0] - a[0]) / 3; line += `C${[a[0] + dx, a[1] + tilt(i - 1) * dx, b[0] - dx, b[1] - tilt(i) * dx, b[0], b[1]].map(v => v.toFixed(1)).join(' ')}`; }
-  let s = `<rect width="${W}" height="${H}" style="fill:var(--night)"/>`; const suns = []; // where the shading changes
-  for (const d of app.days.values()) { const [from, to] = [d.rise, d.set].map(t => clamp(((t - hs[0].ms) / HOUR + .5) * w, 0, W)); if (to > from) s += `<rect x="${from.toFixed(1)}" width="${(to - from).toFixed(1)}" height="${H}" style="fill:var(--day)"/>`; if (from > 0 && from < W && to > from) suns.push([from, true]); if (to > from && to < W) suns.push([to, false]); }
+  let s = `<rect width="${W}" height="${H}" style="fill:var(--night)"/>`; const suns = [], id = ++charts, xOf = t => ((t - hs[0].ms) / HOUR + .5) * w; // suns: where the shading changes
+  for (const d of app.days.values()) { // daylight over the night, fading in around sunrise and out around sunset
+    const x0 = xOf(d.rise), x1 = xOf(d.set), fade = FADE_MINUTES / 60 * w; if (d.set - d.rise < MIN || x1 + fade < 0 || x0 - fade > W) continue;
+    if (d.set - d.rise >= 24 * HOUR) { s += `<rect x="${(x0 - w / 2).toFixed(1)}" width="${(x1 - x0 + w).toFixed(1)}" height="${H}" style="fill:var(--day)"/>`; continue; } // the midnight sun, right to the chart's edges
+    const from = x0 - fade, long = x1 - x0 + 2 * fade, full = Math.min(1, long / 4 / fade); // a very short day never gets fully light
+    const dawn = [0, 1, 2, 3, 4, 5, 6].map(i => full * i / 6).map(u => [u * 2 * fade / long, u * u * (3 - 2 * u)]), dusk = dawn.map(([x, o]) => [1 - x, o]).reverse();
+    s += `<linearGradient id="sky${id}-${dateOf(d.ms)}" gradientUnits="userSpaceOnUse" x1="${from.toFixed(1)}" x2="${(from + long).toFixed(1)}" y1="0" y2="0">${[...dawn, ...dusk].map(([x, o]) => `<stop offset="${x.toFixed(4)}" style="stop-color:var(--day)" stop-opacity="${o.toFixed(3)}"/>`).join('')}</linearGradient><rect x="${from.toFixed(1)}" width="${long.toFixed(1)}" height="${H}" fill="url(#sky${id}-${dateOf(d.ms)})"/>`;
+    if (x0 > 0 && x0 < W) suns.push([x0, true]); if (x1 > 0 && x1 < W) suns.push([x1, false]);
+  }
   let grid = '', axis = '';
   for (let v = a; v <= b; v += gap) { const y = Math.round(yOf(v)) + .5; grid += `M0 ${y}H${W}`; axis += `<text x="-8" y="${y + 4.5}">${degs(v)}</text>`; }
   s += `<path d="${grid}" fill="none" stroke="#8499a8" stroke-opacity=".5"/>`;
@@ -517,7 +525,7 @@ function landscape(box, hs, label, readEl) {
     s += `<path d="M${X(0)} ${foot}V${Math.min(t, 100) - 3}" stroke="#fff" stroke-width="4.6"/><path d="M${X(0)} ${foot}V${Math.min(t, 100) - 2}" stroke="#17242a" stroke-width="2.2"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#17242a" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
   }
   s += `<g class="rod" fill="none"><path d="M0 0V${H}" stroke="#17242a" stroke-opacity=".6" stroke-width="4"/><path d="M0 0V${H}" stroke="#fff" stroke-width="2"/></g>`;
-  const hue = 'heat' + ++charts, stops = HEAT.map(([t, c]) => `<stop offset="${(t - HEAT[0][0]) / (HEAT.at(-1)[0] - HEAT[0][0])}" stop-color="${c}"/>`).join('');
+  const hue = 'heat' + id, stops = HEAT.map(([t, c]) => `<stop offset="${(t - HEAT[0][0]) / (HEAT.at(-1)[0] - HEAT[0][0])}" stop-color="${c}"/>`).join('');
   s += `<linearGradient id="${hue}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${yOf(unit(HEAT[0][0]))}" y2="${yOf(unit(HEAT.at(-1)[0]))}">${stops}</linearGradient>`; // pinned to the scale, so a color always means the same temperature
   s += `<g fill="none"><path d="${line}" stroke="#fff" stroke-width="7.4"/><path d="${line}" stroke="url(#${hue})" stroke-width="4"/></g>`; // white edge, so every color shows by day and by night
   const wide = Math.max(...hs.map(h => deg(h.temp).length)) > 3 ? 42 : 38, step = [1, 2, 3, 4].find(q => q * w >= wide) || 6, cells = [], soaked = n && hs.some(h => h.rain >= .005 || h.snow >= .05);
@@ -584,7 +592,7 @@ function render() {
   $('refresh').hidden = !!app.saved;
   $('t').innerHTML = deg(stale ? h0.temp : c.temperature_2m).replace('°', '<sup>°</sup>');
   const day = phase(now) !== 0; $('cond').textContent = nowCode === 0 && day ? 'Sunny' : nowCode === 1 && day ? 'Mostly sunny' : CODE[nowCode] || '';
-  const falling = stale ? h0 : app.now, pace = falling.snow >= .1 ? snowDepth(falling.snow) : falling.rain >= .01 ? depth(falling.rain) : ''; $('rate').textContent = nowCode >= 51 && pace ? pace + (nowCode === 68 && falling.snow >= .1 ? ' of snow' : '') + ' an hour' : '';
+  const falling = stale ? h0 : app.now, pace = falling.snow >= .1 ? snowDepth(falling.snow) : falling.rain >= .01 ? depth(falling.rain) : ''; $('rate').textContent = nowCode >= 51 && pace ? pace.replace(/ in$/, ' inches') + (nowCode === 68 && falling.snow >= .1 ? ' of snow' : '') + ' an hour' : '';
   $('feels').textContent = 'Feels like ' + deg(stale ? h0.feels : c.apparent_temperature);
   $('hilo').textContent = today ? `High ${deg(today.hi)}, low ${deg(today.lo)}` : '';
   document.querySelector('.temp').hidden = false;
@@ -872,13 +880,24 @@ const radar = (() => {
   };
 })();
 
+/* ---------- newer versions ---------- */
+// An open page goes on running the code it was opened with, so it looks for a newer copy of itself and reloads when there is one.
+const running = new Set([...document.querySelectorAll('style, script')].map(x => x.textContent));
+async function renew() {
+  if (app.saved) return;
+  const page = await get(location.href.split('#')[0], { as: 'text', tries: 1, cache: 'no-cache' }).catch(() => '');
+  if (!page.includes('<title>Weather') || [...page.matchAll(/<(style|script)>([^]*?)<\/\1>/g)].every(m => running.has(m[2])) || document.querySelector('dialog[open]')) return;
+  try { if (Date.now() - (sessionStorage.getItem('renewed') || 0) < 10 * MIN) return; sessionStorage.setItem('renewed', Date.now()); } catch { return; } // so it can never get stuck reloading
+  location.reload();
+}
+
 /* ---------- go ---------- */
-$('refresh').onclick = load;
+$('refresh').onclick = () => { renew(); load(); };
 $('units').onclick = e => { const m = e.target.dataset.m; if (m === undefined) return; app.metric = m === '1'; store.set('metric', app.metric); if (app.fc) render(); };
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !app.saved && Date.now() - app.at > REFRESH_MINUTES * MIN) load(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; renew(); if (!app.saved && Date.now() - app.at > REFRESH_MINUTES * MIN) load(); });
 setInterval(() => { if (!document.hidden && !app.saved && Date.now() - app.at > REFRESH_MINUTES * MIN) load(); }, MIN);
 let lastWidth = innerWidth; addEventListener('resize', () => { if (innerWidth !== lastWidth && app.fc) { lastWidth = innerWidth; render(); } });
-load();
+load(); renew();
 }
 </script>
 </body>
