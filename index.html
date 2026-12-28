@@ -231,7 +231,7 @@ async function get(url, { tries = 2, ms = 9000, as = 'json' } = {}) {
 const app = { place: store.get('place') || HOME, metric: !!store.get('metric'), fc: null, alerts: undefined, at: 0, saved: null, hours: [], days: new Map() };
 const keyOf = p => p.lat.toFixed(2) + ',' + p.lon.toFixed(2);
 // Times are handled as "local time written as if it were UTC", so a place in another time zone just works.
-const offset = () => app.fc.utc_offset_seconds * 1000;
+const offset = () => app.fc ? app.fc.utc_offset_seconds * 1000 : -new Date().getTimezoneOffset() * MIN; // with no forecast yet, go by this device's clock
 const nowMs = () => (app.saved ? app.saved.now : Date.now()) + offset();
 const local = s => Date.parse(s + 'Z');
 const dateOf = ms => new Date(ms).toISOString().slice(0, 10);
@@ -303,12 +303,13 @@ async function load() {
     if (p !== app.place) return;
     app.alerts = alerts; notices();
     store.set('cache', { key: keyOf(p), fc, alerts, at });
-  } catch {
+  } catch (e) {
     if (p !== app.place) return;
-    if (app.fc) return say('Offline. Showing the last forecast.');
+    const why = navigator.onLine === false ? 'offline' : e.status === 429 ? 'limit' : ''; // the free forecast allows only so many requests a day from one connection
+    if (app.fc) return say({ offline: 'Offline. Showing the last forecast.', limit: 'The free forecast service has hit its limit for this connection. Showing the last forecast.' }[why] || "Couldn't update. Showing the last forecast.");
     const saved = await get('saved.json', { tries: 1 }).catch(() => null); // only the preview copy ships this file
     if (saved) { app.saved = saved; app.place = saved.place; use(saved.forecast, readAlerts(saved.alerts), saved.now); }
-    else showProblem();
+    else showProblem(why);
   } finally { if (p === app.place || app.saved) document.body.classList.remove('busy'); }
 }
 function use(fc, alerts, at) {
@@ -322,11 +323,14 @@ function use(fc, alerts, at) {
   radar.start();
 }
 function say(text) { $('note').textContent = text; $('note').hidden = !text; }
-function showProblem() {
-  $('place').textContent = placeName(app.place); $('stamp').textContent = '';
-  $('say').textContent = "Can't reach the weather service from here.";
-  say('If this page is open in a preview, open it from its web address instead. Otherwise check your connection and try again.');
-  radar.fail('No radar without a connection.');
+function showPlace() { // the name is also the button for changing places
+  const full = placeName(app.place), b = make('button', { onclick: openPlaces }, full); b.insertAdjacentHTML('beforeend', '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'); b.setAttribute('aria-label', full + '. Change place'); $('place').replaceChildren(b);
+}
+function showProblem(why) { // there's nothing to fall back on, but the radar comes from somewhere else and may well work
+  showPlace(); $('stamp').textContent = '';
+  $('say').textContent = { offline: "You're offline.", limit: 'The free forecast service has hit its limit.' }[why] || "Can't get the forecast right now.";
+  say({ offline: 'Check your connection and try again.', limit: 'Everyone on the same connection shares it. Switch between Wi-Fi and cellular, or try again later.' }[why] || 'If other sites are working, the free forecast service may have hit its limit for this connection. Switch between Wi-Fi and cellular, or try again later.');
+  if (why === 'offline') radar.fail('No radar without a connection.'); else radar.start();
 }
 
 /* ---------- the one-line forecast ---------- */
@@ -515,9 +519,7 @@ function render() {
   const stale = !app.saved && Date.now() - app.at > 90 * MIN, nowCode = stale ? h0.code : c.weather_code, sky = SKY[cover(nowCode)][phase(now)], root = document.documentElement;
   if (!stale) Object.assign(h0, { temp: c.temperature_2m, feels: c.apparent_temperature }); // so the chart agrees with the big number
   root.style.setProperty('--sky', sky); root.style.setProperty('--on', inkOn(sky)); document.querySelector('meta[name=theme-color]').content = sky;
-  const full = placeName(app.place);
-  if (app.saved) $('place').textContent = full;
-  else { const b = make('button', { onclick: openPlaces }, full); b.insertAdjacentHTML('beforeend', '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'); b.setAttribute('aria-label', full + '. Change place'); $('place').replaceChildren(b); }
+  if (app.saved) $('place').textContent = placeName(app.place); else showPlace();
   const at = new Date(app.at);
   $('stamp').textContent = app.saved ? 'Saved ' + clock(now) : 'Updated ' + at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   $('refresh').hidden = !!app.saved;
@@ -794,7 +796,7 @@ const radar = (() => {
   }
   function fail(text = "Radar didn't load.", again = true) {
     $('rt').textContent = 'Radar'; $('rs').textContent = 'Not available'; $('oops').hidden = false;
-    $('oops').replaceChildren(make('p', { textContent: text }), ...(again ? [make('button', { className: 'solid', textContent: 'Try again', onclick() { $('oops').hidden = true; $('rs').textContent = 'Loading'; if (!app.fc) return load(); map ? refresh().catch(() => fail()) : begin(); } })] : []));
+    $('oops').replaceChildren(make('p', { textContent: text }), ...(again ? [make('button', { className: 'solid', textContent: 'Try again', onclick() { $('oops').hidden = true; $('rs').textContent = 'Loading'; if (!app.fc) load(); if (map) refresh().catch(() => fail()); else { started = true; begin(); } } })] : []));
   }
   $('play').onclick = () => { if (!frames.length || !map) return; touched = Date.now(); playing ? stop() : play(); };
   slider.oninput = () => { if (!frames.length) return; touched = Date.now(); if (playing) stop(); const v = +slider.value, n = frames.reduce((b, f, k) => Math.abs(f.t - v) < Math.abs(frames[b].t - v) ? k : b, 0); if (n !== i) { show(n); arm(n + 1); arm(n + 2); } };
