@@ -136,7 +136,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 .axis{font-size:13px;fill:var(--soft);text-anchor:end}
 .horizon path{stroke-linecap:round;stroke-linejoin:round;fill:none}.horizon .edge{stroke:#fff;stroke-width:5.4}.horizon .sun{stroke:#e08600;stroke-width:2.2}.horizon .disc{fill:#e08600}
 .rod,.dot,.tag{pointer-events:none;transition:transform .1s}
-.rod{transform:translateX(var(--x));visibility:hidden}.moved .rod{visibility:visible}
+.rod{transform:translateX(var(--x))}
 .dot{transform:translate(var(--x),var(--y))}
 .tag{transform:translate(var(--dx),-25px)}.held .tag{transform:translate(var(--dx),var(--lift))} /* higher while touched, to clear the finger */
 .hrs{position:relative;display:grid;line-height:1.25;padding-top:4px;text-align:center}.hrs .wx{margin:0 auto 2px}
@@ -521,15 +521,15 @@ function landscape(box, hs, label, readEl) {
   for (let v = a; v <= b; v += gap) { const y = Math.round(yOf(v)) + .5; grid += `M0 ${y}H${W}`; axis += `<text x="-8" y="${y + 4.5}">${degs(v)}</text>`; }
   s += `<path d="${grid}" fill="none" stroke="#8499a8" stroke-opacity=".5"/>`;
   s += suns.map(([x, up]) => horizon(clamp(x, 15, W - 15), H - 5, up)).join('');
+  const footAt = x => suns.some(([at]) => Math.abs(clamp(at, 15, W - 15) - x) < 17) ? 164 : H; // upright lines stop short of a sunrise or sunset right beside them
+  s += '<path class="rod" fill="none" stroke-width="2" style="stroke:var(--ink)"/>'; // the line through the dot, behind the wind flag
   const k = hs.reduce((a, h, i) => h.gust > hs[a].gust ? i : a, 0);
   if (hs[k].gust >= 35) { // a wind flag at the strongest gust, flying downwind
     const text = speed(hs[k].gust), fw = text.length * 8 + 20, x = mid(k); let dir = Math.sin(hs[k].dir * Math.PI / 180) > 0 ? -1 : 1;
     if (x + dir * fw < 4 || x + dir * fw > W - 4) dir = -dir;
     const X = d => (x + dir * d).toFixed(1), t = yOf(temps[k]) < 98 ? 130 : 12; // below the line when it runs high, above it when it runs low
-    const foot = suns.some(([at]) => Math.abs(at - x) < 17) ? 164 : H; // stop short of a sunrise or sunset right beside it
-    s += `<path d="M${X(0)} ${foot}V${Math.min(t, 100) - 3}" stroke="#fff" stroke-width="4.6"/><path d="M${X(0)} ${foot}V${Math.min(t, 100) - 2}" stroke="#17242a" stroke-width="2.2"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#17242a" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
+    s += `<path d="M${X(0)} ${footAt(x)}V${Math.min(t, 100) - 3}" stroke="#fff" stroke-width="4.6"/><path d="M${X(0)} ${footAt(x)}V${Math.min(t, 100) - 2}" stroke="#17242a" stroke-width="2.2"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#17242a" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
   }
-  s += `<g class="rod" fill="none"><path d="M0 0V${H}" style="stroke:var(--ink)" stroke-width="2"/></g>`;
   const hue = 'heat' + id, stops = HEAT.map(([t, c]) => `<stop offset="${(t - HEAT[0][0]) / (HEAT.at(-1)[0] - HEAT[0][0])}" stop-color="${c}"/>`).join('');
   s += `<linearGradient id="${hue}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${yOf(unit(HEAT[0][0]))}" y2="${yOf(unit(HEAT.at(-1)[0]))}">${stops}</linearGradient>`; // pinned to the scale, so a color always means the same temperature
   s += `<g fill="none"><path d="${line}" stroke="#fff" stroke-width="7.4"/><path d="${line}" stroke="url(#${hue})" stroke-width="4"/></g>`; // white edge, so every color shows by day and by night
@@ -539,20 +539,21 @@ function landscape(box, hs, label, readEl) {
   const land = make('div', { className: 'land', tabIndex: 0 });
   land.innerHTML = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><svg width="${W}" height="${H}">${s}</svg><g class="axis">${axis}</g><g class="dot"><circle r="7" stroke="#fff" stroke-width="3"/><g class="tag"><rect y="-12" height="24" rx="4" fill="#fff" stroke="#17242a" stroke-opacity=".6"/><text y="5.6" text-anchor="middle" fill="#17242a" font-size="16" font-weight="700"></text></g></g></svg><div class="hrs" style="grid-template-columns:repeat(${cells.length},${(step * w).toFixed(2)}px);left:${(-(step - 1) / 2 * w).toFixed(2)}px" aria-hidden="true">${cells.join('')}</div>`;
 
-  /* the dot rests on the current hour, and follows a finger, a mouse or the arrow keys */
-  const nowI = hs.findIndex(h => h.ms <= nowMs() && nowMs() < h.ms + HOUR), [dot, ball, plate, num] = ['.dot', '.dot circle', '.tag rect', '.tag text'].map(q => land.querySelector(q)), still = readEl.textContent;
+  /* the dot and its line rest on the current hour, and follow a finger, a mouse or the arrow keys */
+  const nowI = hs.findIndex(h => h.ms <= nowMs() && nowMs() < h.ms + HOUR), [dot, rod, ball, plate, num] = ['.dot', '.rod', '.dot circle', '.tag rect', '.tag text'].map(q => land.querySelector(q)), still = readEl.textContent;
   const when = i => i === nowI ? 'Now' : `${dayTag(hs[i].ms) ? weekday(hs[i].ms) + ' ' : ''}${clock(hs[i].ms)}`;
   const words = h => `${deg(h.temp)}, feels like ${deg(h.feels)}. ` + (h.amt >= .005 ? `${CODE[h.code] || 'Rain'}, ${h.snow >= .05 && h.rain >= .01 ? `${depth(h.rain)} of rain and ${snowDepth(h.snow)} of snow` : h.snow >= .05 ? snowDepth(h.snow) : depth(h.amt)}, ${Math.round(h.chance)}% chance.` : `${CODE[h.code] || ''}${h.chance >= 10 ? `, ${Math.round(h.chance)}% chance of rain` : ''}.`) + ` Wind ${compass(h.dir)} ${speed(h.wind)}, gusts ${Math.round(app.metric ? h.gust * 1.609 : h.gust)}.`;
   const say = i => readEl.replaceChildren(make('b', { textContent: when(i) }), ' ' + words(hs[i]));
   let at = 0, moved = false, from = null;
   const put = i => {
     at = i; const x = mid(i), text = deg(hs[i].temp), tw = text.length * 9 + 11;
-    num.textContent = text; ball.setAttribute('fill', heat(hs[i].temp)); plate.setAttribute('width', tw); plate.setAttribute('x', -tw / 2);
+    num.textContent = text; rod.setAttribute('d', `M0 0V${footAt(x)}`); ball.setAttribute('fill', heat(hs[i].temp)); plate.setAttribute('width', tw); plate.setAttribute('x', -tw / 2);
     for (const [name, v] of [['--x', x], ['--y', yOf(temps[i])], ['--dx', clamp(x, tw / 2 + 1, W - tw / 2 - 5) - x], ['--lift', Math.max(-58, 13 - yOf(temps[i]))]]) land.style.setProperty(name, v.toFixed(1) + 'px');
     land.setAttribute('aria-valuenow', i); land.setAttribute('aria-valuetext', `${when(i)}: ${words(hs[i])}`);
   };
-  const pick = i => { put(clamp(i, 0, n - 1)); say(at); dot.removeAttribute('hidden'); land.classList.add('moved'); moved = true; settle = home; };
-  const home = () => { if (settle === home) settle = null; if (!moved || !land.isConnected) return; moved = false; land.classList.remove('moved', 'held'); put(Math.max(nowI, 0)); dot.toggleAttribute('hidden', nowI < 0); readEl.textContent = still; };
+  const show = on => { for (const el of [dot, rod]) el.toggleAttribute('hidden', !on); }, rest = () => { put(Math.max(nowI, 0)); show(nowI >= 0); }; // other days have no current hour
+  const pick = i => { put(clamp(i, 0, n - 1)); say(at); show(true); moved = true; settle = home; };
+  const home = () => { if (settle === home) settle = null; if (!moved || !land.isConnected) return; moved = false; land.classList.remove('held'); rest(); readEl.textContent = still; };
   home.land = land;
   const point = e => { const r = land.getBoundingClientRect(); pick(Math.floor((e.clientX - r.left) / r.width * n)); };
   for (const [name, v] of Object.entries({ role: 'slider', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': n - 1 })) land.setAttribute(name, v);
@@ -570,8 +571,7 @@ function landscape(box, hs, label, readEl) {
   land.onpointerleave = e => { if (e.pointerType === 'mouse') home(); };
   land.onblur = home;
   land.onkeydown = e => { if (e.key === 'Escape') return home(); const d = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -1, ArrowUp: 1, PageUp: 6, PageDown: -6, Home: -99, End: 99 }[e.key]; if (d) { e.preventDefault(); pick(nowI < 0 && !moved ? 0 : at + d); } };
-  put(Math.max(nowI, 0)); dot.toggleAttribute('hidden', nowI < 0);
-  box.replaceChildren(land);
+  rest(); box.replaceChildren(land);
   readEl.style.minHeight = ''; let room = 0; // keep room for the longest reading, so the chart holds still under a finger
   for (const i of hs.map((h, i) => i).sort((p, q) => words(hs[q]).length - words(hs[p]).length).slice(0, 4)) { say(i); room = Math.max(room, readEl.offsetHeight); }
   readEl.textContent = still; readEl.style.minHeight = room + 'px';
