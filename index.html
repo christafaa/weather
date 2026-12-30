@@ -339,7 +339,7 @@ function use(fc, alerts, at) {
   app.now = judge(c.weather_code, water, c.snowfall != null ? c.snowfall * per : hour?.amt ? water * hour.snow / hour.amt : 0, c.temperature_2m);
   app.hours.forEach((x, i) => Object.assign(x, judge(x.code, x.amt, x.snow, (x.temp + (app.hours[i + 1] || x).temp) / 2)));
   app.days = new Map(d.time.map((t, i) => [t, { ms: local(t + 'T00:00'), rise: local(d.sunrise[i]), set: local(d.sunset[i]), hi: d.temperature_2m_max[i], lo: d.temperature_2m_min[i], uv: d.uv_index_max[i] ?? 0, water: d.precipitation_sum[i] ?? 0, chance: d.precipitation_probability_max[i] ?? 0, gust: d.wind_gusts_10m_max[i] ?? 0, hours: app.hours.filter(x => dateOf(x.ms) === t) }]));
-  for (const day of app.days.values()) Object.assign(day, sumOf(day.hours));
+  for (const day of app.days.values()) Object.assign(day, sumOf(day.hours), day.hours.length && { gust: Math.max(...day.hours.map(h => h.gust)) }); // from the day's own hours, since the daily figures start an hour early
   render();
   radar.start();
 }
