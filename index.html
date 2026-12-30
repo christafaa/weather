@@ -88,6 +88,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 .when.fc{background:var(--ink);color:var(--ground)}.when.fc span{color:inherit}
 .key{position:absolute;left:12px;bottom:12px;z-index:3;pointer-events:none;background:var(--ground);border-radius:4px;padding:7px 10px 5px;font-size:13px;line-height:1.2;display:grid;gap:5px}
 .key span{display:flex;gap:8px;align-items:center}.key u{width:14px;height:14px;border-radius:2px;background:light-dark(#d5d6d3,#364047)}.key[data-side=in] .none{display:none}
+#map:has(.maplibregl-compact-show) .key{visibility:hidden} /* the credits need the room while they're open */
 .key i{width:92px;height:8px}
 .ctl{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:0 14px;align-items:center;padding:12px var(--r) 10px var(--l)}
 #play{width:48px;height:48px;border-radius:50%;background:var(--ink);color:var(--ground);display:grid;place-items:center}
@@ -753,6 +754,7 @@ const radar = (() => {
   const ink = () => dark() ? { land: '#232c31', water: '#10161a', line: '#73828a', road: '#3a464c', text: '#dce5e8', halo: '#161d21' } : { land: '#f4f5f1', water: '#ccd9df', line: '#84918f', road: '#d9dbd4', text: '#26343a', halo: '#f4f5f1' };
   /* Every spot gets its radar from one source: the National Weather Service inside these lines, RainViewer outside them.
      The first line takes in southern Canada and runs just below the Mexican border. */
+  let folded = -1e4; // when a tap last closed the credits
   const TURF = {
     conus: [[-130, 55], [-60, 55], [-60, 29], [-78.6, 28], [-79.4, 26.2], [-79.9, 24.4], [-81.8, 23.8], [-83.5, 23.9], [-90, 25], [-96.5, 25.5], [-98.3, 25.6], [-99.5, 26.2], [-100, 27.4], [-100.8, 28.1], [-101.6, 29.4], [-102.4, 29.4], [-103.2, 28.6], [-104.8, 29.3], [-105.4, 30.4], [-106.6, 31.4], [-108.5, 31.4], [-108.5, 31], [-111.1, 31], [-115, 32.2], [-117.3, 32.2], [-130, 31.8]],
     alaska: [[-176, 72], [-126, 72], [-126, 50], [-176, 50]], hawaii: [[-164, 26], [-151, 26], [-151, 15], [-164, 15]], carib: [[-68.2, 20], [-63.5, 20], [-63.5, 16.5], [-68.2, 16.5]],
@@ -1017,7 +1019,8 @@ const radar = (() => {
       map = new maplibregl.Map({ container: 'gl', style: await style(), center: center(), zoom: RADAR_ZOOM, minZoom: b ? 3.5 : .5, maxZoom: 11, maxBounds: b && [[b[0], b[1]], [b[2], b[3]]], dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false, fadeDuration: 0 });
       map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: app.saved ? 'Map: U.S. Census Bureau, Natural Earth, GeoNames. Radar: NWS, NOAA' : 'Radar: NWS, NOAA, Iowa State. <a href="https://www.rainviewer.com/" target="_blank">Weather data by RainViewer</a>' }));
       pin = new maplibregl.Marker({ element: make('div', { className: 'pin' }) }).setLngLat(center()).addTo(map);
-      const credit = $('gl').querySelector('.maplibregl-ctrl-attrib'); credit?.classList.remove('maplibregl-compact-show'); credit?.removeAttribute('open');
+      const credit = $('gl').querySelector('.maplibregl-ctrl-attrib'), fold = () => { credit?.classList.remove('maplibregl-compact-show'); credit?.removeAttribute('open'); }; fold();
+      addEventListener('pointerdown', e => { if (credit?.classList.contains('maplibregl-compact-show') && !credit.contains(e.target)) { fold(); folded = performance.now(); } }, true); // a tap anywhere else closes the credits
       const strip = BANDS.slice(14, 35); $('key').querySelector('i').style.background = `linear-gradient(90deg,${strip.map((c, n) => `rgb(${c}) ${n / strip.length * 100}% ${(n + 1) / strip.length * 100}%`)})`;
       await new Promise(ok => map.once('style.load', ok)); map.addLayer(crisp, 'county'); up = true;
       map.on('webglcontextrestored', () => map.once('style.load', () => { for (const f of all) for (const p of parts(f)) p.sheet = p.before = null; spent.length = 0; map.addLayer(crisp, 'county'); armed.forEach(arm); })); // phones can take the graphics chip away from a page that's been in the background
@@ -1036,7 +1039,8 @@ const radar = (() => {
   slider.oninput = () => { if (!frames.length) return; touched = Date.now(); if (playing) stop(); const v = +slider.value, n = frames.reduce((b, f, k) => Math.abs(f.t - v) < Math.abs(frames[b].t - v) ? k : b, 0); if (n !== i) { show(n); arm(n + 1); arm(n + 2); } };
   slider.onchange = () => { if (frames[i]) slider.value = frames[i].t; };
   slider.onkeydown = e => { const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (d && frames.length) { e.preventDefault(); if (playing) stop(); show(i + d); arm(i + 2 * d); } };
-  $('open').onclick = () => full(true); $('open').addEventListener('touchstart', e => { if (e.touches.length > 1) full(true); }, { passive: true }); $('shut').onclick = () => full(false);
+  $('open').onclick = () => { if (performance.now() - folded > 700) full(true); }; // not on the tap that closed the credits
+  $('open').addEventListener('touchstart', e => { if (e.touches.length > 1) full(true); }, { passive: true }); $('shut').onclick = () => full(false);
   $('home').onclick = () => map?.easeTo({ center: center(), zoom: RADAR_ZOOM });
   addEventListener('keydown', e => { if (e.key === 'Escape' && box.classList.contains('full')) full(false); });
   return {
