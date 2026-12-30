@@ -59,7 +59,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 #say{font-size:clamp(21px,5.7vw,25px);line-height:1.26;font-weight:600;margin-top:18px;max-width:32ch;text-wrap:pretty}
 #note{font-size:14px;margin-top:8px}
 #choose{margin-top:18px;background:var(--on);color:var(--sky)}
-.at{fill:currentColor}.bar .at{width:15px;height:15px;stroke-width:1.6}
+.at{fill:currentColor}.at.old{fill:none}.bar .at{width:15px;height:15px;stroke-width:1.6}
 </style>
 <header id="now">
   <svg id="scene" aria-hidden="true"></svg>
@@ -202,7 +202,7 @@ dialog article+article{border-top:1px solid var(--line);margin-top:22px}
 {
 /* ---------- things you might want to change ---------- */
 const REFRESH_MINUTES = 10;
-const AWAY_MINUTES = 30; // the app opens where you are, unless you were looking at another city less than this long ago
+const AWAY_MINUTES = 30; // the app opens on your own location, unless you were looking at another city less than this long ago
 const FADE_MINUTES = 90; // the chart's shading starts to change this long before sunrise and sunset, and is done this long after
 const RADAR_ZOOM = 6.4;
 const RADAR_OPACITY = 0.82;
@@ -345,8 +345,10 @@ function use(fc, alerts, at) {
 }
 function say(text) { $('note').textContent = text; $('note').hidden = !text; }
 function showPlace() { // the name is also the button for changing places
-  const p = app.place, full = placeName(p), b = make('button', { onclick: openPlaces }, full); if (p.here) b.insertAdjacentHTML('afterbegin', ARROW); b.insertAdjacentHTML('beforeend', '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>');
-  b.setAttribute('aria-label', full + (p.here ? ', your current location' : '') + '. Change place'); $('place').replaceChildren(b);
+  const p = app.place, full = placeName(p), b = make('button', { onclick: openPlaces }, full); b.insertAdjacentHTML('beforeend', '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>');
+  if (p.here) { b.insertAdjacentHTML('afterbegin', ARROW); b.firstElementChild.classList.toggle('old', !checked(p)); } // the arrow is filled in once your location has just been checked
+  b.setAttribute('aria-label', full + (!p.here ? '' : checked(p) ? ', your current location' : ', your last known location') + '. Change place'); $('place').replaceChildren(b);
+  $('refresh').setAttribute('aria-label', p.here ? 'Refresh the forecast and your location' : 'Refresh the forecast');
 }
 function showProblem(why) { // there's nothing to fall back on, but the radar comes from somewhere else and may well work
   showPlace(); $('stamp').textContent = ''; $('scene').replaceChildren(); document.querySelector('.temp').hidden = $('alerts').hidden = $('days').hidden = $('facts').hidden = true; // no numbers from the last place under this one's name
@@ -671,12 +673,15 @@ function sheetHead(d, title) {
 }
 
 /* ---------- places ---------- */
-/* The app opens where you are. Without your location, it opens on the last city you picked. Kept in this browser: `here`, your last known
-   location; `place`, the city on screen, or 'here'; `follow`, false once you've said no to sharing your location; `favs` and `places`,
-   your favorite and recent cities; `seen`, when the app was last on screen. */
+/* The app opens on your last known location. It only asks where you are the first time, when you tap refresh, or when you tap "Current
+   location", because phones bring up the question again every day. Where the browser already has your permission, it keeps checking by
+   itself. Without your location, the app opens on the last city you picked. Kept in this browser: `here`, your last known location;
+   `place`, the city on screen, or 'here'; `follow`, your answer about sharing your location; `favs` and `places`, your favorite and
+   recent cities; `seen`, when the app was last on screen. */
 const ARROW = '<svg class="ico at" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4L4 11l7 2 2 7z"/></svg>', STAR = '<svg class="ico" viewBox="0 0 24 24"><path d="M12 3.4l2.7 5.5 6 .9-4.4 4.2 1.1 6L12 17.2 6.6 20l1.1-6L3.3 9.8l6-.9z"/></svg>';
 const favs = () => store.get('favs') || [], recent = () => store.get('places') || [], without = (list, p) => list.filter(x => keyOf(x) !== keyOf(p)), liked = p => without(favs(), p).length < favs().length;
 let finding = 0, hunts = 0; // which search for your location counts, if any
+const checked = p => Date.now() - (p.at || 0) < AWAY_MINUTES * MIN;
 function setPlace(p) {
   const from = app.place; finding = 0; Object.assign(app, { place: p, fc: null, alerts: undefined, lost: false }); store.set('place', p.here ? 'here' : p);
   if (!p.here) store.set('places', [p, ...without(recent(), p)].slice(0, 5));
@@ -691,9 +696,13 @@ function arrive() { // the app was opened, or is back on the screen
   const back = !off && (away || !last), p = back ? here || last : last || favs()[0]; store.set('seen', Date.now());
   if (!p) welcome(off ? 'Choose a city to see its weather.' : 'Share your location to see the weather where you are, or choose a city.');
   else if (!app.place || !p.here !== !app.place.here) setPlace(p); else if (Date.now() - app.at > REFRESH_MINUTES * MIN) load();
-  if (!off && (back || p.here) && (away || !here || Date.now() - here.at > REFRESH_MINUTES * MIN)) locate(); // phones can ask for permission each time, so not more often than needed
+  if (back && store.get('follow') === undefined) locate(); else peek();
 }
-function locate(tell) { // `tell` passes the news on to the places sheet, when that's where this was asked for
+async function peek() { // check your location by itself, but only where that won't bring up a question
+  if (!app.place?.here || Date.now() - app.place.at < REFRESH_MINUTES * MIN) return;
+  try { if ((await navigator.permissions.query({ name: 'geolocation' })).state === 'granted' && app.place?.here) locate(null, 5 * MIN); } catch {}
+}
+function locate(tell, age = 0) { // `tell` passes the news on to the places sheet, when that's where this was asked for
   if (finding && !tell) return;
   const me = finding = ++hunts, counts = () => me === finding && !(finding = 0);
   const miss = e => {
@@ -708,9 +717,9 @@ function locate(tell) { // `tell` passes the news on to the places sheet, when t
     if (!counts()) return;
     const lat = +c.latitude.toFixed(3), lon = +c.longitude.toFixed(3), old = store.get('here'), still = old && Math.hypot(lat - old.lat, (lon - old.lon) * Math.cos(lat * Math.PI / 180)) < .015; // within a mile
     const p = { ...(still ? old : { name: 'My location', region: '', cc: '', lat, lon, here: true }), at: Date.now() }; store.set('here', p); store.set('follow', true);
-    if (!still || !app.place?.here) setPlace(p); else { $('placeBox').close(); if (app.lost) { app.lost = false; notices(); } }
+    if (!still || !app.place?.here) setPlace(p); else { $('placeBox').close(); app.place.at = p.at; if (app.fc) showPlace(); if (app.lost) { app.lost = false; notices(); } }
     if (!p.cc) nameHere(p);
-  }, miss, { timeout: 12000, maximumAge: tell ? 0 : 5 * MIN });
+  }, miss, { timeout: 12000, maximumAge: age });
 }
 async function nameHere(p) { // outside the US it stays "My location"
   try {
@@ -723,7 +732,7 @@ function openPlaces() {
   const d = $('placeBox'), out = make('div'), input = make('input', { id: 'q', type: 'search', placeholder: 'City or ZIP code', autocomplete: 'off', enterKeyHint: 'search' }), note = make('small'), tell = text => { note.textContent = text; }; let timer, run = 0;
   input.setAttribute('aria-label', 'City or ZIP code'); note.setAttribute('role', 'status');
   const spot = make('button', { className: 'spot', onclick() { tell('Finding you'); locate(tell); } }, make('span', {}, 'Current location', note)); spot.insertAdjacentHTML('beforeend', ARROW); if (app.place?.here) spot.setAttribute('aria-current', 'true');
-  tell(store.get('follow') === false ? 'Off. Tap to turn it on.' : store.get('here') ? placeName(store.get('here')) : 'See the weather where you are');
+  tell(store.get('follow') === false ? 'Off. Tap to turn it on.' : store.get('here') ? placeName(store.get('here')) + (checked(store.get('here')) ? '' : '. Tap to check again.') : 'See the weather where you are');
   const star = p => { // stays in the list until the sheet is opened again, so a slip can be undone
     const b = make('button', { className: 'star', onclick() { store.set('favs', liked(p) ? without(favs(), p) : [...favs(), p]); b.setAttribute('aria-pressed', liked(p)); } }); b.innerHTML = STAR; b.setAttribute('aria-label', 'Favorite: ' + p.name); b.setAttribute('aria-pressed', liked(p)); return b;
   };
@@ -1055,12 +1064,11 @@ async function renew() {
 }
 
 /* ---------- go ---------- */
-const update = () => { if (app.place?.here) locate(); load(); };
-$('refresh').onclick = () => { renew(); update(); };
+$('refresh').onclick = () => { renew(); if (app.place?.here) locate(); load(); };
 $('choose').onclick = openPlaces;
 $('units').onclick = e => { const m = e.target.dataset.m; if (m === undefined) return; app.metric = m === '1'; store.set('metric', app.metric); if (app.fc) render(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) return store.set('seen', Date.now()); renew(); arrive(); });
-setInterval(() => { if (!document.hidden && !app.saved && Date.now() - app.at > REFRESH_MINUTES * MIN) update(); }, MIN);
+setInterval(() => { if (!document.hidden && !app.saved && Date.now() - app.at > REFRESH_MINUTES * MIN) { peek(); load(); } }, MIN);
 let lastWidth = innerWidth; addEventListener('resize', () => { if (innerWidth !== lastWidth && app.fc) { lastWidth = innerWidth; render(); } });
 arrive(); renew();
 }
