@@ -133,7 +133,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 .plot{padding-left:calc(var(--l) + 30px)}
 .land::before{content:"";position:absolute;inset:0 100% 0 calc(-30px - var(--l))} /* the scale can start a drag too */
 .land>svg{width:100%;height:auto;overflow:visible}
-.axis{font-size:13px;fill:var(--soft);text-anchor:end}
+.axis,.suntime{font-size:13px;fill:var(--soft);text-anchor:end}.suntime{text-anchor:middle}
 .horizon path{stroke-linecap:round;stroke-linejoin:round;fill:none}.horizon .edge{stroke:#fff;stroke-width:5.4}.horizon .sun{stroke:#e08600;stroke-width:2.2}.horizon .disc{fill:#e08600}
 .rod,.dot,.tag{pointer-events:none;transition:transform .1s}
 .rod{transform:translateX(var(--x))}
@@ -502,26 +502,30 @@ let settle = null; // sends a moved dot back to the current hour
 addEventListener('pointerdown', e => { if (settle && !settle.land.contains(e.target)) settle(); }, true);
 function landscape(box, hs, label, readEl) {
   box.classList.add('plot');
-  const W = Math.round(box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft)) || 344, n = hs.length, w = W / n, H = 190;
+  const W = Math.round(box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft)) || 344, n = hs.length, w = W / n, H = 206;
   const temps = hs.map(h => unit(h.temp)), [a, b, gap] = scale(), yOf = v => 160 - (v - a) / (b - a) * 116, mid = i => (i + .5) * w;
   const pts = [[0, yOf(temps[0])], ...temps.map((t, i) => [mid(i), yOf(t)]), [W, yOf(temps[n - 1])]];
   let line = `M0 ${pts[0][1].toFixed(1)}`;
   const tilt = i => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; return (b[1] - a[1]) / (b[0] - a[0] || 1); };
   for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], dx = (b[0] - a[0]) / 3; line += `C${[a[0] + dx, a[1] + tilt(i - 1) * dx, b[0] - dx, b[1] - tilt(i) * dx, b[0], b[1]].map(v => v.toFixed(1)).join(' ')}`; }
-  let s = `<rect width="${W}" height="${H}" style="fill:var(--night)"/>`; const suns = [], id = ++charts, xOf = t => ((t - hs[0].ms) / HOUR + .5) * w; // suns: where the shading changes
+  let s = `<rect width="${W}" height="${H}" style="fill:var(--night)"/>`; const suns = [], id = ++charts, xOf = t => ((t - hs[0].ms) / HOUR + .5) * w; // suns: where the shading changes, and when
   for (const d of app.days.values()) { // daylight over the night, fading in around sunrise and out around sunset
     const x0 = xOf(d.rise), x1 = xOf(d.set), fade = FADE_MINUTES / 60 * w; if (d.set - d.rise < MIN || x1 + fade < 0 || x0 - fade > W) continue;
     if (d.set - d.rise >= 24 * HOUR) { s += `<rect x="${(x0 - w / 2).toFixed(1)}" width="${(x1 - x0 + w).toFixed(1)}" height="${H}" style="fill:var(--day)"/>`; continue; } // the midnight sun, right to the chart's edges
     const from = x0 - fade, long = x1 - x0 + 2 * fade, full = Math.min(1, long / 4 / fade); // a very short day never gets fully light
     const dawn = [0, 1, 2, 3, 4, 5, 6].map(i => full * i / 6).map(u => [u * 2 * fade / long, u * u * (3 - 2 * u)]), dusk = dawn.map(([x, o]) => [1 - x, o]).reverse();
     s += `<linearGradient id="sky${id}-${dateOf(d.ms)}" gradientUnits="userSpaceOnUse" x1="${from.toFixed(1)}" x2="${(from + long).toFixed(1)}" y1="0" y2="0">${[...dawn, ...dusk].map(([x, o]) => `<stop offset="${x.toFixed(4)}" style="stop-color:var(--day)" stop-opacity="${o.toFixed(3)}"/>`).join('')}</linearGradient><rect x="${from.toFixed(1)}" width="${long.toFixed(1)}" height="${H}" fill="url(#sky${id}-${dateOf(d.ms)})"/>`;
-    if (x0 > 0 && x0 < W) suns.push([x0, true]); if (x1 > 0 && x1 < W) suns.push([x1, false]);
+    for (const [x, ms, up] of [[x0, d.rise, true], [x1, d.set, false]]) if (x > 0 && x < W) { const text = clock(ms), half = text.length * 3.4; suns.push({ x: clamp(x, 15, W - 15), up, text, half, tx: clamp(x, half + 4, W - half - 4) }); } // tx, half: where its time goes, and half its width
   }
   let grid = '', axis = '';
   for (let v = a; v <= b; v += gap) { const y = Math.round(yOf(v)) + .5; grid += `M0 ${y}H${W}`; axis += `<text x="-8" y="${y + 4.5}">${degs(v)}</text>`; }
   s += `<path d="${grid}" fill="none" stroke="#8499a8" stroke-opacity=".5"/>`;
-  s += suns.map(([x, up]) => horizon(clamp(x, 15, W - 15), H - 5, up)).join('');
-  const footAt = x => suns.some(([at]) => Math.abs(clamp(at, 15, W - 15) - x) < 17) ? 164 : H; // upright lines stop short of a sunrise or sunset right beside them
+  suns.forEach((b, i) => { // on a very short day or night, the two times make room for each other
+    const a = suns[i - 1], long = a && 2 * a.half + 8 + 2 * b.half; if (!a || b.tx - a.tx >= a.half + 8 + b.half) return;
+    const left = clamp((a.tx + b.tx - long) / 2, 4, W - 4 - long); a.tx = left + a.half; b.tx = left + long - b.half;
+  });
+  s += suns.map(q => horizon(q.x, H - 21, q.up) + `<text class="suntime" x="${q.tx.toFixed(1)}" y="${H - 5}">${q.text}</text>`).join('');
+  const footAt = x => suns.some(q => Math.abs(q.x - x) < 17) ? 164 : suns.some(q => Math.abs(q.tx - x) < q.half + 4) ? 187 : H; // upright lines stop short of a sunrise or sunset, and of its time
   s += '<path class="rod" fill="none" stroke-width="2" style="stroke:var(--ink)"/>'; // the line through the dot, behind the wind flag
   const k = hs.reduce((a, h, i) => h.gust > hs[a].gust ? i : a, 0);
   if (hs[k].gust >= 35) { // a wind flag at the strongest gust, flying downwind
