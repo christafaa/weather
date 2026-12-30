@@ -107,7 +107,9 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 .solid{background:var(--ink);color:var(--ground);padding:3px 18px 0;border-radius:4px;font-weight:600}
 .pin{width:16px;height:16px;border-radius:50%;background:var(--red);border:3px solid #fff;box-shadow:0 0 0 1.5px #17242a}
 #radar.full{position:fixed;inset:0;z-index:50;height:100dvh;width:100%}
-#radar.full .ctl{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+#radar.full .ctl{position:relative;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+#radar.full .ctl,#radar.full #time{touch-action:none;-webkit-user-select:none;user-select:none}
+@media(any-pointer:coarse){#radar.full .ctl::before{content:"";position:absolute;left:50%;top:5px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:light-dark(#bcc5c7,#4a5960)}} /* a handle: the toolbar can be swiped up */
 #radar.full .when{top:max(12px,env(safe-area-inset-top))}
 #radar.full #open{display:none}#radar.full #shut,#radar.full #home{display:block}
 .maplibregl-ctrl-bottom-right{z-index:3}.maplibregl-ctrl-attrib{color:#17242a}.maplibregl-ctrl-attrib a{color:inherit}
@@ -147,7 +149,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 </style>
 
 <style>
-#days{padding-top:26px}#days h2{padding-bottom:8px}
+#days{padding-top:26px;scroll-margin-top:env(safe-area-inset-top)}#days h2{padding-bottom:8px}
 .day{border-top:1px solid var(--line)}.day:last-child{border-bottom:1px solid var(--line)}
 .day summary{display:grid;grid-template-columns:50px 30px minmax(0,1fr) 36px 36px 9px;gap:10px;align-items:center;min-height:60px;padding:6px var(--r) 4px var(--l);cursor:pointer;list-style:none;line-height:1.2}
 .day summary::-webkit-details-marker{display:none}.day summary::after{content:"";width:8px;height:8px;border:solid var(--soft);border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg)}.day[open] summary::after{transform:translateY(1px) rotate(225deg)}
@@ -1039,13 +1041,45 @@ const radar = (() => {
     $('oops').replaceChildren(make('p', { textContent: text }), ...(again ? [make('button', { className: 'solid', textContent: 'Try again', onclick() { $('oops').hidden = true; $('rs').textContent = 'Loading'; if (!app.fc) load(); if (map) refresh().catch(() => fail()); else { started = true; begin(); } } })] : []));
   }
   $('play').onclick = () => { if (!frames.length || !map) return; touched = Date.now(); playing ? stop() : play(); };
-  slider.oninput = () => { if (!frames.length) return; touched = Date.now(); if (playing) stop(); const v = +slider.value, n = frames.reduce((b, f, k) => Math.abs(f.t - v) < Math.abs(frames[b].t - v) ? k : b, 0); if (n !== i) { show(n); arm(n + 1); arm(n + 2); } };
+  slider.oninput = () => { if (!frames.length) return; if (swipe?.on) { slider.value = frames[i].t; return; } touched = Date.now(); if (playing) stop(); const v = +slider.value, n = frames.reduce((b, f, k) => Math.abs(f.t - v) < Math.abs(frames[b].t - v) ? k : b, 0); if (n !== i) { show(n); arm(n + 1); arm(n + 2); } };
   slider.onchange = () => { if (frames[i]) slider.value = frames[i].t; };
   slider.onkeydown = e => { const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (d && frames.length) { e.preventDefault(); if (playing) stop(); show(i + d); arm(i + 2 * d); } };
   $('open').onclick = () => { if (performance.now() - folded > 700) full(true); }; // not on the tap that closed the credits
   $('open').addEventListener('touchstart', e => { if (e.touches.length > 1) full(true); }, { passive: true }); $('shut').onclick = () => full(false);
   $('home').onclick = () => map?.easeTo({ center: center(), zoom: RADAR_ZOOM });
   addEventListener('keydown', e => { if (e.key === 'Escape' && box.classList.contains('full')) full(false); });
+  // In full screen, swiping up on the toolbar carries on down the page: the radar slides away under the finger and the 10 days follow right below it
+  const ctl = box.querySelector('.ctl'), jump = top => scrollTo({ top, behavior: 'instant' });
+  let swipe = null; // x, y, i, play: where the touch began and what the radar was doing. trail: the finger's last moments. on: it's a swipe, not a tap or a drag along the timeline. d: how far the page has moved. was: the page's place behind full screen
+  function lift(dy) {
+    const days = $('days'), high = box.offsetHeight, gap = make('div'); gap.style.height = high + 'px'; days.before(gap); // stands in for the radar, so there's a page to move
+    Object.assign(swipe, { on: true, from: dy, was: scrollY, gap }); document.body.style.overflow = '';
+    if (swipe.play && !playing) { i = swipe.i; play(); } else if (!playing && frames[swipe.i]) { if (i !== swipe.i) show(swipe.i); slider.value = frames[swipe.i].t; } // undo what the touch did to the timeline before it was clear
+    swipe.top = days.getBoundingClientRect().top + scrollY - high; swipe.end = high - (parseFloat(getComputedStyle(days).scrollMarginTop) || 0); pull(0);
+  }
+  function pull(d) { swipe.d = clamp(d, 0, swipe.end); box.style.transform = `translateY(${-swipe.d}px)`; jump(swipe.top + swipe.d); }
+  function glide(to, speed, then) { // finish the movement at the finger's own speed, slowing down
+    const from = swipe.d, far = Math.abs(to - from), time = matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : clamp(3 * far / Math.max(speed, .1), 200, 480), t0 = performance.now();
+    const step = () => { const k = time && far ? Math.min(1, (performance.now() - t0) / time) : 1; pull(from + (to - from) * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(step); else then(); }; step();
+  }
+  function settle(stay) {
+    const { gap, was } = swipe; swipe = null; gap.remove(); box.style.transform = '';
+    if (stay) { document.body.style.overflow = 'hidden'; jump(was); } else { full(false); $('days').scrollIntoView({ behavior: 'instant' }); }
+  }
+  const release = (leave, speed = 1) => { swipe.over = true; glide(leave ? swipe.end : 0, speed, () => settle(!leave)); };
+  addEventListener('touchstart', e => { if (swipe?.on && !swipe.over && e.touches.length === 1) release(swipe.d > swipe.end * .2); }, { capture: true, passive: true }); // the last swipe's end never arrived
+  ctl.addEventListener('touchstart', e => { if (swipe?.on) return; const t = e.touches[0]; swipe = box.classList.contains('full') && e.touches.length === 1 ? { x: t.clientX, y: t.clientY, i, play: playing, trail: [[e.timeStamp, 0]] } : null; }, { passive: true });
+  ctl.addEventListener('touchmove', e => {
+    if (!swipe || swipe.over) return; const t = e.touches[0], dx = t.clientX - swipe.x, dy = swipe.y - t.clientY, now = e.timeStamp; // when the finger moved, even if the radar kept the page busy
+    if (!swipe.on) { if (Math.hypot(dx, dy) < 10) return; if (dy < Math.abs(dx) * 1.5) { swipe = null; return; } if ($('days').hidden) { swipe = null; full(false); return; } lift(dy); }
+    if (e.cancelable) e.preventDefault(); swipe.trail.push([now, dy]); while (swipe.trail.length > 2 && now - swipe.trail[0][0] > 100) swipe.trail.shift(); pull(dy - swipe.from);
+  }, { passive: false });
+  const done = e => {
+    if (!swipe?.on) { swipe = null; return; } if (swipe.over) return; if (e.cancelable && e.target !== slider) e.preventDefault(); // no click on a button. The timeline has to see the touch end, or it stays held
+    const [t0, y0] = swipe.trail[0], dy = swipe.trail.at(-1)[1], speed = (dy - y0) / Math.max(16, e.timeStamp - t0);
+    release(e.type === 'touchend' && speed > -.15 && (speed > .25 && dy > 24 || swipe.d > swipe.end * .2), Math.abs(speed)); // a flick, or a fifth of the way
+  };
+  ctl.addEventListener('touchend', done); ctl.addEventListener('touchcancel', done);
   return {
     fail,
     start() { if (started) { if (up && (listed.key !== keyOf(app.place) || (!playing && Date.now() - touched > 2 * MIN && Date.now() - listed.at > 4 * MIN))) refresh().catch(() => frames.length || fail()); return; } started = true; begin(); },
