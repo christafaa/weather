@@ -88,7 +88,9 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 .when.fc{background:var(--ink);color:var(--ground)}.when.fc span{color:inherit}
 .key{position:absolute;left:12px;bottom:12px;z-index:3;pointer-events:none;background:var(--ground);border-radius:4px;padding:7px 10px 5px;font-size:13px;line-height:1.2;display:grid;gap:5px}
 .key span{display:flex;gap:8px;align-items:center}.key u{width:14px;height:14px;border-radius:2px;background:light-dark(#d5d6d3,#364047)}.key[data-side=in] .none{display:none}
-#map:has(.maplibregl-compact-show) .key{visibility:hidden} /* the credits need the room while they're open */
+/* the radar's credits open above the legend. The legend and the button stay where they are */
+#gl .maplibregl-compact-show{padding:2px 24px 2px 0}
+#gl .maplibregl-compact-show .maplibregl-ctrl-attrib-inner{position:absolute;right:0;bottom:calc(var(--legend) + 10px);width:max-content;max-width:calc(var(--wide) - 22px);background:var(--ground);color:var(--ink);border-radius:4px;padding:7px 10px;font-size:13px;line-height:1.4}
 .key i{width:92px;height:8px}
 .ctl{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:0 14px;align-items:center;padding:12px var(--r) 10px var(--l)}
 #play{width:48px;height:48px;border-radius:50%;background:var(--ink);color:var(--ground);display:grid;place-items:center}
@@ -1007,8 +1009,9 @@ const radar = (() => {
   function gestures() { const on = wide.matches || box.classList.contains('full'); for (const h of ['dragPan', 'scrollZoom', 'touchZoomRotate', 'doubleClickZoom', 'keyboard']) map[h][on ? 'enable' : 'disable'](); map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation(); }
   function legend() { // the gray for "no radar" only shows outside the Weather Service's lines
     if (!map) return; const b = map.getBounds(), [x0, y0] = merc([b.getWest(), b.getNorth()]), [x1, y1] = merc([b.getEast(), b.getSouth()]), k = Math.floor((x0 + x1) / 2), P = LINE[area];
-    $('key').dataset.side = area === 'saved' ? 'in' : P ? sideOf(P, [x0 - k, y0, x1 - k, y1]) : 'out';
+    $('key').dataset.side = area === 'saved' ? 'in' : P ? sideOf(P, [x0 - k, y0, x1 - k, y1]) : 'out'; stack();
   }
+  function stack() { for (const [k, v] of [['--legend', $('key').offsetHeight], ['--wide', $('map').clientWidth]]) $('map').style.setProperty(k, v + 'px'); } // so the credits know how much to leave for the legend
   function full(on) { box.classList.toggle('full', on); document.body.style.overflow = on ? 'hidden' : ''; for (const n of document.querySelectorAll('main>:not(#radar):not(style)')) n.inert = on; if (map) { map.resize(); gestures(); } $(on ? 'shut' : 'open').focus({ preventScroll: true }); }
   async function begin() {
     try {
@@ -1019,7 +1022,7 @@ const radar = (() => {
       map = new maplibregl.Map({ container: 'gl', style: await style(), center: center(), zoom: RADAR_ZOOM, minZoom: b ? 3.5 : .5, maxZoom: 11, maxBounds: b && [[b[0], b[1]], [b[2], b[3]]], dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false, fadeDuration: 0 });
       map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: app.saved ? 'Map: U.S. Census Bureau, Natural Earth, GeoNames. Radar: NWS, NOAA' : 'Radar: NWS, NOAA, Iowa State. <a href="https://www.rainviewer.com/" target="_blank">Weather data by RainViewer</a>' }));
       pin = new maplibregl.Marker({ element: make('div', { className: 'pin' }) }).setLngLat(center()).addTo(map);
-      const credit = $('gl').querySelector('.maplibregl-ctrl-attrib'), fold = () => { credit?.classList.remove('maplibregl-compact-show'); credit?.removeAttribute('open'); }; fold();
+      const credit = $('gl').querySelector('.maplibregl-ctrl-attrib'), fold = () => { credit?.classList.remove('maplibregl-compact-show'); credit?.removeAttribute('open'); }; fold(); credit?.addEventListener('click', stack, true);
       addEventListener('pointerdown', e => { if (credit?.classList.contains('maplibregl-compact-show') && !credit.contains(e.target)) { fold(); folded = performance.now(); } }, true); // a tap anywhere else closes the credits
       const strip = BANDS.slice(14, 35); $('key').querySelector('i').style.background = `linear-gradient(90deg,${strip.map((c, n) => `rgb(${c}) ${n / strip.length * 100}% ${(n + 1) / strip.length * 100}%`)})`;
       await new Promise(ok => map.once('style.load', ok)); map.addLayer(crisp, 'county'); up = true;
