@@ -593,13 +593,29 @@ function landscape(box, hs, label, readEl) {
   land.onkeydown = e => { if (e.key === 'Escape') return home(); const d = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -1, ArrowUp: 1, PageUp: 6, PageDown: -6, Home: -99, End: 99 }[e.key]; if (d) { e.preventDefault(); pick(nowI < 0 && !moved ? 0 : at + d); } };
   rest(); box.replaceChildren(land);
 }
+// The moon as it is right now: how much of it is lit, and whether that's growing. Worked out from the date alone (Meeus, Astronomical Algorithms, chapter 48)
+function moonNow(ms = Date.now()) {
+  const c = (ms / 864e5 - 10957.5) / 36525, sin = d => Math.sin(d * Math.PI / 180); // centuries since noon on January 1, 2000
+  const far = 297.8502 + 445267.1114 * c, sun = 357.5291 + 35999.0503 * c, moon = 134.9634 + 477198.8675 * c;
+  const angle = far + 6.289 * sin(moon) - 2.1 * sin(sun) + 1.274 * sin(2 * far - moon) + .658 * sin(2 * far) + .214 * sin(2 * moon) + .11 * sin(far); // from the sun to the moon, as seen from here
+  return { lit: (1 - Math.cos(angle * Math.PI / 180)) / 2, growing: sin(angle) > 0 };
+}
+function moonIcon(x, y, size) { // the lit part is half the disc's edge, closed by the edge of the shadow, which is an ellipse. It's on the right while it grows, and the other way up south of the equator
+  const { lit, growing } = moonNow(), k = 20 * (1 - 2 * lit), side = +growing, craters = [[17, 17, 4.6], [29.5, 14.5, 2.9], [32, 28, 5.2], [20, 32.5, 3.3], [25.5, 23.5, 2], [12.6, 26, 2.3], [29.5, 38, 2.2]];
+  return `<svg id="moon" x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 48 48"><clipPath id="lit"><path d="M24 4A20 20 0 0 ${side} 24 44A${Math.abs(k).toFixed(2)} 20 0 0 ${k < 0 ? side : 1 - side} 24 4z"/></clipPath>
+    <g${app.place?.lat < 0 ? ' transform="rotate(180 24 24)"' : ''}><circle cx="24" cy="24" r="20" fill="#fff" fill-opacity=".13"/><g clip-path="url(#lit)"><circle cx="24" cy="24" r="20" fill="#f3efdc"/>${craters.map(([X, Y, r]) => `<circle cx="${X}" cy="${Y}" r="${r}" fill="#d8d1b3"/>`).join('')}</g></g></svg>`;
+}
 let sky = null; // the hour the header shows
 function scene(h = sky) { // the header is the sky right now
   if (!(sky = h)) return $('scene').replaceChildren();
   const el = $('scene'), W = $('now').clientWidth || 390, H = $('now').clientHeight || 300, k = cover(h.code), night = phase(nowMs()) === 0, rnd = seeded(31); let s = '';
-  if (['clear', 'part'].includes(k)) s += night ? `<circle cx="${W - 34}" cy="128" r="22" fill="#f3efdc"/>` : `<circle cx="${W - 6}" cy="130" r="52" fill="#ffd65c"/>`;
+  const home = $('now').getBoundingClientRect(), ink = document.createRange(), taken = [...$('now').querySelectorAll('#place, #stamp, #refresh, #alerts, #t, #cond, #rate, #feels, #hilo, #say, #note')].flatMap(e => { ink.selectNodeContents(e); return [...ink.getClientRects()]; }).map(r => ({ left: r.left - home.left, right: r.right - home.left, top: r.top - home.top, bottom: r.bottom - home.top })); // where the words are
+  if (['clear', 'part'].includes(k) && !night) s += `<circle cx="${W - 6}" cy="130" r="52" fill="#ffd65c"/>`;
+  if (['clear', 'part'].includes(k) && night) { // the moon goes in the open sky under the refresh button, as large as the words beside it allow
+    const t = document.querySelector('.temp').getBoundingClientRect(), right = t.right - home.left + 3, top = t.top - home.top - 6, end = Math.max(0, ...taken.filter(b => b.bottom > top && b.top < top + 52).map(b => b.right)), size = Math.min(52, right - end - 8);
+    if (size >= 24) { s += moonIcon(right - size, top, size); taken.push({ left: right - size, right, top, bottom: top + size }); }
+  }
   if (['part', 'over', 'fog'].includes(k)) for (const [x, y, z] of [[W - 150, 60, 1.7], [W - 70, 150, 1.25], [-30, H - 92, 1.5]]) s += `<path transform="translate(${x} ${y}) scale(${z})" fill="#fff" fill-opacity="${night ? .07 : .3}" d="M16 48a16 16 0 0 1 1-32 24 24 0 0 1 45-5 18 18 0 0 1 22 18 10 10 0 0 1 0 19z"/>`;
-  const home = $('now').getBoundingClientRect(), ink = document.createRange(), taken = [...$('now').querySelectorAll('#place, #stamp, #refresh, #alerts, #t, #cond, #rate, #feels, #hilo, #say, #note')].flatMap(e => { ink.selectNodeContents(e); return [...ink.getClientRects()]; }).map(r => ({ left: r.left - home.left, right: r.right - home.left, top: r.top - home.top, bottom: r.bottom - home.top }));
   s += marks({ ...h, amt: h.amt * 2 }, -20, W + 40, -10, H, rnd, { size: 20, most: 120, alpha: night ? .2 : .26, taken });
   el.setAttribute('viewBox', `0 0 ${W} ${H}`); el.innerHTML = s;
 }
