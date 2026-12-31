@@ -208,7 +208,7 @@ dialog article+article{border-top:1px solid var(--line);margin-top:22px}
      Alerts           api.weather.gov             US and its territories, also names the city you're in
      Radar, past hour opengeo.ncep.noaa.gov       National Weather Service, for the US and southern Canada
      Radar, elsewhere api.rainviewer.com          past two hours, free for personal use, must be credited
-     Radar, ahead     mesonet.agron.iastate.edu   NOAA's HRRR model, about 18 hours
+     Radar, ahead     iem.weather.im              NOAA's HRRR model, from Iowa State (or mesonet.agron.iastate.edu), about 18 hours
      Map              tiles.openfreemap.org                                          */
 {
 /* ---------- things you might want to change ---------- */
@@ -782,7 +782,7 @@ function openPlaces() {
 
 /* ---------- radar ---------- */
 const radar = (() => {
-  const NWS = 'https://opengeo.ncep.noaa.gov/geoserver', IEM = 'https://mesonet.agron.iastate.edu', LIB = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl';
+  const NWS = 'https://opengeo.ncep.noaa.gov/geoserver', IEM = ['https://iem.weather.im', 'https://mesonet.agron.iastate.edu'], LIB = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl';
   const box = $('radar'), slider = $('time'), wide = matchMedia('(min-width:900px)'), darkQ = matchMedia('(prefers-color-scheme:dark)');
   let map, pin, up = false, blind = false, all = [], frames = [], turn = 0, listed = { at: 0 }, waiting = false, touched = 0, i = 0, nowI = 0, shown = -1, playing = false, timer = 0, long = false, armed = new Set(), started = false, area = '', token = 0;
   const dark = () => (document.documentElement.dataset.theme || (darkQ.matches ? 'dark' : 'light')) === 'dark';
@@ -828,11 +828,13 @@ const radar = (() => {
   async function listAhead(last) { // NOAA's HRRR model: every 30 minutes for 6 hours, then hourly to the end of the run
     if (app.saved) return app.saved.radar.next.map(f => ({ t: f.t, ahead: true, src: still(f.url) }));
     if (area !== 'conus') return [];
-    const run = Date.parse((await get(IEM + '/data/gis/images/4326/hrrr/refd_1080.json', { tries: 3, ms: 7000 })).model_init_utc), stamp = new Date(run).toISOString().replace(/\D/g, '').slice(0, 12), out = [];
+    // Iowa State has two addresses, and either can fail. Its main one can also pass a request on to the other in a way browsers block. So ask the steadier one first, then the other.
+    const latest = await [...IEM, ...IEM].reduce((before, home) => before.catch(() => get(home + '/data/gis/images/4326/hrrr/refd_1080.json', { tries: 1, ms: 6000 })), Promise.reject());
+    const run = Date.parse(latest.model_init_utc), stamp = new Date(run).toISOString().replace(/\D/g, '').slice(0, 12), out = [];
     for (let t = Math.ceil((last + 5 * MIN) / (30 * MIN)) * 30 * MIN; t <= run + 18 * HOUR; t += t - last < 6 * HOUR ? 30 * MIN : HOUR) {
       if (t - last > 6 * HOUR && t % HOUR) t += 30 * MIN;
-      const path = `${IEM}/cache/tile.py/1.0.0/hrrr::REFD-F${String((t - run) / MIN).padStart(4, '0')}-${stamp}/`;
-      out.push({ t, ahead: true, main: part({ ...tiles(256, 6, [[-134, 53], [-60, 21]].map(merc)), read: fromIEM, url: (L, x, y) => `${path}${L}/${x}/${y}.png` }) });
+      const path = `${IEM[0]}/cache/tile.py/1.0.0/hrrr::REFD-F${String((t - run) / MIN).padStart(4, '0')}-${stamp}/`;
+      out.push({ t, ahead: true, main: part({ ...tiles(256, 6, [[-134, 53], [-60, 21]].map(merc)), read: fromIEM, url: (L, x, y) => `${path}${L}/${x}/${y}.png`, spare: url => url.replace(IEM[0], IEM[1]) }) });
     }
     return out;
   }
@@ -890,7 +892,7 @@ const radar = (() => {
       ask(f, L, x, y) { const k = 2 ** L, w = Math.min(512, Math.ceil(wide / k) - x * 512), h = Math.min(512, Math.ceil(tall / k) - y * 512), west = W + x * size(L), north = N - y * size(L); return f.url(w, h, [west, north - h * k / 100, west + w * k / 100, north].map(v => +v.toFixed(2))); } };
   }
   const blocks = new Map(); let held = 0, halt = new AbortController(); // numbers already read, newest last
-  const ask = async (url, stopper, tries) => { for (let n = 1; ; n++) try { const r = await fetch(url, { signal: AbortSignal.any([stopper.signal, AbortSignal.timeout(8000)]) }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.arrayBuffer(); } catch (e) { if (n >= tries || stopper.signal.aborted) throw e; await wait(300 * n); } };
+  const ask = async (urls, stopper, tries) => { for (let n = 1; ; n++) try { const r = await fetch(urls[(n - 1) % urls.length], { signal: AbortSignal.any([stopper.signal, AbortSignal.timeout(8000)]) }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.arrayBuffer(); } catch (e) { if (n >= tries || stopper.signal.aborted) throw e; await wait(300 * n); } };
   const blanks = {}, nothing = n => blanks[n] ??= new Uint8Array(n * n).fill(NONE), weight = d => Object.values(blanks).includes(d) ? 0 : d.length; // dry blocks all share one
   function block(F, L, x, y) {
     const url = F.ask(F, L, x, y); let got = blocks.get(url);
@@ -900,7 +902,7 @@ const radar = (() => {
   }
   async function readBlock(F, L, x, y, url) {
     const n = F.side, P = LINE[F.turf], side = P && sideOf(P, [...F.from(L, [x, y]), ...F.from(L, [x + 1, y + 1])]); if (side === (F.keep > 0 ? 'out' : 'in')) return nothing(n); // all of it belongs to the other radar
-    const im = await createImageBitmap(new Blob([await ask(url, halt, 4)])), g = new OffscreenCanvas(n, n).getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
+    const im = await createImageBitmap(new Blob([await ask(F.spare ? [url, F.spare(url)] : [url], halt, 4)])), g = new OffscreenCanvas(n, n).getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
     const px = new Uint32Array(g.getImageData(0, 0, n, n).data.buffer), out = new Uint8Array(n * n); let c = 0, v = NONE, wet = false;
     for (let i = 0; i < px.length; i++) { if (px[i] !== c) { v = F.read(c = px[i]); wet ||= v > NONE; } out[i] = v; } return wet ? out : nothing(n);
   }
@@ -997,7 +999,7 @@ const radar = (() => {
   function label(loading) {
     const f = frames[i]; if (!f) return; const lost = parts(f).some(p => p.sheet?.lost), t = f.t + offset(), gap = Math.max(1, Math.round((f.t - (app.saved ? app.saved.now : Date.now())) / MIN) * (f.ahead ? 1 : -1)), h = Math.floor(gap / 60), m = gap % 60;
     $('rt').textContent = clock(Math.floor(t / MIN) * MIN); $('rt').parentElement.classList.toggle('fc', !!f.ahead);
-    $('rs').textContent = loading ? 'Loading' : f.ahead && !lost ? `Forecast, ${h ? h + ' h ' : ''}${m ? m + ' min ' : ''}ahead` : blind ? 'No radar in this area' : lost ? "Some radar didn't load" : i === nowI ? 'Latest radar' : `Radar, ${gap} min ago`;
+    $('rs').textContent = loading ? 'Loading' : f.ahead && !lost ? `Forecast, ${h ? h + ' h ' : ''}${m ? m + ' min ' : ''}ahead` : blind ? 'No radar in this area' : lost ? `Some ${f.ahead ? 'forecast ' : ''}radar didn't load` : i === nowI ? 'Latest radar' : `Radar, ${gap} min ago`;
     slider.value = f.t; slider.setAttribute('aria-valuetext', $('rt').textContent + ', ' + $('rs').textContent);
   }
   async function show(n, patience = 9000) { // resolves true once the frame is really on screen
