@@ -155,7 +155,8 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 .day summary::-webkit-details-marker{display:none}.day summary::after{content:"";width:8px;height:8px;border:solid var(--soft);border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg)}.day[open] summary::after{transform:translateY(1px) rotate(225deg)}
 .day summary>:nth-child(3) b{font-size:16px}.day small{display:block;font-size:14px;color:var(--soft)}.day small.wet{color:var(--rain);font-weight:600}
 .day .hi{font-weight:700;font-size:19px;text-align:right}.day .lo{font-size:19px;text-align:right;color:var(--soft)}
-.day .more{padding:2px 0 16px}.day .more p{padding:0 var(--r) 10px var(--l);color:var(--soft)}
+.day .more{padding:0 0 14px}.day .more p{margin:0 var(--r) 12px var(--l);color:var(--soft)}
+.day .more p span{display:block;position:relative;z-index:1;margin:0 calc(-1*var(--r)) 0 calc(-1*var(--l));padding:0 var(--r) 0 var(--l);background:var(--ground);font-size:15px;line-height:1.17;pointer-events:none}
 </style>
 <section id="days" hidden><h2>10 days</h2><div id="list"></div></section>
 
@@ -211,7 +212,7 @@ const AWAY_MINUTES = 30; // the app opens on your own location, unless you were 
 const FADE_MINUTES = 90; // the chart's shading starts to change this long before sunrise and sunset, and is done this long after
 const RADAR_ZOOM = 6.4;
 const RADAR_OPACITY = 0.82;
-const SCALE = [0, 100, 20], SCALE_C = [-20, 40, 10]; // bottom, top and step of every temperature chart, in °F and °C
+const TALL = 116, SCALE = [0, 100, 20], SCALE_C = [-20, 40, 10]; // bottom, top and step of every temperature chart, in °F and °C
 const HEAT = [[0, '#2b4fc4'], [20, '#2a7bd6'], [35, '#1f9fc9'], [50, '#23a583'], [62, '#86aa3c'], [72, '#e2a21a'], [85, '#ea6c22'], [100, '#c01f2d']]; // the line's color at each temperature, in °F
 
 /* ---------- small helpers ---------- */
@@ -356,7 +357,7 @@ function showPlace() { // the name is also the button for changing places
   $('refresh').setAttribute('aria-label', p.here ? 'Refresh the forecast and your location' : 'Refresh the forecast');
 }
 function showProblem(why) { // there's nothing to fall back on, but the radar comes from somewhere else and may well work
-  showPlace(); $('stamp').textContent = ''; $('scene').replaceChildren(); document.querySelector('.temp').hidden = $('alerts').hidden = $('days').hidden = $('facts').hidden = true; // no numbers from the last place under this one's name
+  showPlace(); $('stamp').textContent = ''; scene(null); document.querySelector('.temp').hidden = $('alerts').hidden = $('days').hidden = $('facts').hidden = true; // no numbers from the last place under this one's name
   $('say').textContent = { offline: "You're offline.", limit: 'The free forecast service has hit its limit.' }[why] || "Can't get the forecast right now.";
   say({ offline: 'Check your connection and try again.', limit: 'Everyone on the same connection shares it. Switch between Wi-Fi and cellular, or try again later.' }[why] || 'If other sites are working, the free forecast service may have hit its limit for this connection. Switch between Wi-Fi and cellular, or try again later.');
   if (why === 'offline') radar.fail('No radar without a connection.'); else radar.start();
@@ -485,7 +486,7 @@ function horizon(x, y, rising) { // half a sun on the horizon, with an arrow for
   return `<g class="horizon" transform="translate(${x.toFixed(1)} ${y})"><path class="edge" d="${lines}${disc}"/><path class="sun" d="${lines}"/><path class="disc" d="${disc}"/></g>`;
 }
 const seeded = n => () => (n = (n * 16807) % 2147483647) / 2147483647;
-function marks(h, x, w, y0, y1, rnd, { size = 12, most = 9, alpha = .62 } = {}) { // rain slants with the wind, as seen facing north
+function marks(h, x, w, y0, y1, rnd, { size = 12, most = 9, alpha = .62, taken = [] } = {}) { // rain slants with the wind, as seen facing north
   const slant = -Math.sin(h.dir * Math.PI / 180) * Math.min(h.gust / 55, 1) * .9; let d = '';
   if (h.snow > .01) {
     for (let n = Math.round(clamp(Math.sqrt(h.snow) * most, 2, most)); n--;) d += `<circle cx="${(x + rnd() * w).toFixed(1)}" cy="${(y0 + rnd() * (y1 - y0)).toFixed(1)}" r="${size / 7}"/>`;
@@ -496,21 +497,25 @@ function marks(h, x, w, y0, y1, rnd, { size = 12, most = 9, alpha = .62 } = {}) 
     return `<path d="${d}" stroke="#fff" stroke-opacity="${alpha}" stroke-width="${size / 8}" stroke-linecap="round" fill="none"/>`;
   }
   if (phase(h.ms + HOUR / 2) === 0 && ['clear', 'part'].includes(cover(h.code))) {
-    for (let n = Math.max(1, Math.round(most / 5)); n--;) d += `<circle cx="${(x + rnd() * w).toFixed(1)}" cy="${(y0 + rnd() * (y1 - y0) * .7).toFixed(1)}" r="${(.7 + rnd() * .7).toFixed(1)}"/>`;
+    for (let n = Math.max(1, Math.round(most / 5)); n--;) {
+      const X = x + rnd() * w, Y = y0 + rnd() * (y1 - y0) * .7, R = .7 + rnd() * .7; if (taken.some(b => X > b.left - 5 && X < b.right + 5 && Y > b.top - 2 && Y < b.bottom + 2)) continue; // never on top of the words
+      d += `<circle cx="${X.toFixed(1)}" cy="${Y.toFixed(1)}" r="${R.toFixed(1)}"/>`;
+    }
     return `<g fill="#fff" fill-opacity=".8">${d}</g>`;
   }
   return '';
 }
 function scale() { // the same for every day, so heights compare. It slides, without stretching, for places that go past either end
-  const [a, b, gap] = app.metric ? SCALE_C : SCALE, all = app.hours.map(h => unit(h.temp)), over = Math.max(...all) - b, under = a - Math.min(...all);
-  const by = over > 0 ? Math.ceil(over / gap) * gap : under > 0 ? -Math.ceil(under / gap) * gap : 0; return [a + by, b + by, gap];
+  const [a, b, gap] = app.metric ? SCALE_C : SCALE, all = app.hours.map(h => unit(h.temp)), hot = Math.max(...all), over = hot - b, under = a - Math.min(...all);
+  const by = over > 0 ? Math.ceil(over / gap) * gap : under > 0 ? -Math.ceil(under / gap) * gap : 0;
+  return [a + by, b + by, gap, Math.round(Math.max(8, 38 - (b + by - hot) / (b - a) * TALL))]; // the last one is the space above the top line: more in hot weather, so the dot's number fits over it
 }
 let settle = null; // sends a moved dot back to the current hour
 addEventListener('pointerdown', e => { if (settle && !settle.land.contains(e.target)) settle(); }, true);
 function landscape(box, hs, label, readEl) {
   box.classList.add('plot');
-  const W = Math.round(box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft)) || 344, n = hs.length, w = W / n, H = 206;
-  const temps = hs.map(h => unit(h.temp)), [a, b, gap] = scale(), yOf = v => 160 - (v - a) / (b - a) * 116, mid = i => (i + .5) * w;
+  const W = Math.round(box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft)) || 344, n = hs.length, w = W / n;
+  const temps = hs.map(h => unit(h.temp)), [a, b, gap, top] = scale(), H = top + TALL + 46, yOf = v => top + (b - v) / (b - a) * TALL, mid = i => (i + .5) * w;
   const pts = [[0, yOf(temps[0])], ...temps.map((t, i) => [mid(i), yOf(t)]), [W, yOf(temps[n - 1])]];
   let line = `M0 ${pts[0][1].toFixed(1)}`;
   const tilt = i => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; return (b[1] - a[1]) / (b[0] - a[0] || 1); };
@@ -532,14 +537,15 @@ function landscape(box, hs, label, readEl) {
     const left = clamp((a.tx + b.tx - long) / 2, 4, W - 4 - long); a.tx = left + a.half; b.tx = left + long - b.half;
   });
   s += suns.map(q => horizon(q.x, H - 21, q.up) + `<text class="suntime" x="${q.tx.toFixed(1)}" y="${H - 5}">${q.text}</text>`).join('');
-  const footAt = x => suns.some(q => Math.abs(q.x - x) < 17) ? 164 : suns.some(q => Math.abs(q.tx - x) < q.half + 4) ? 187 : H; // upright lines stop short of a sunrise or sunset, and of its time
+  const footAt = x => suns.some(q => Math.abs(q.x - x) < 17) ? H - 42 : suns.some(q => Math.abs(q.tx - x) < q.half + 4) ? H - 19 : H; // upright lines stop short of a sunrise or sunset, and of its time
   s += '<path class="rod" fill="none" stroke-width="2" style="stroke:var(--ink)"/>'; // the line through the dot, behind the wind flag
   const k = hs.reduce((a, h, i) => h.gust > hs[a].gust ? i : a, 0);
   if (hs[k].gust >= 35) { // a wind flag at the strongest gust, flying downwind
     const text = speed(hs[k].gust), fw = text.length * 8 + 20, x = mid(k); let dir = Math.sin(hs[k].dir * Math.PI / 180) > 0 ? -1 : 1;
     if (x + dir * fw < 4 || x + dir * fw > W - 4) dir = -dir;
-    const X = d => (x + dir * d).toFixed(1), t = yOf(temps[k]) < 98 ? 130 : 12; // below the line when it runs high, above it when it runs low
-    s += `<path d="M${X(0)} ${footAt(x)}V${Math.min(t, 100) - 3}" stroke="#fff" stroke-width="4.6"/><path d="M${X(0)} ${footAt(x)}V${Math.min(t, 100) - 2}" stroke="#17242a" stroke-width="2.2"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#17242a" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
+    const under = temps.filter((_, i) => (mid(i) - x) * dir > -w && (mid(i) - x) * dir < fw + w).map(yOf), over = Math.min(...under) - 29, below = H - 76 - Math.max(...under); // the line along the flag, and the room on each side of it
+    const X = d => (x + dir * d).toFixed(1), t = over >= 40 || below < 8 && over > below ? 5 : H - 76, tip = Math.min(t, yOf(temps[k])); // above the line if the dot's number still fits between them
+    s += `<path d="M${X(0)} ${footAt(x)}V${(tip - 3).toFixed(1)}" stroke="#fff" stroke-width="4.6"/><path d="M${X(0)} ${footAt(x)}V${(tip - 2).toFixed(1)}" stroke="#17242a" stroke-width="2.2"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#17242a" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
   }
   const hue = 'heat' + id, stops = HEAT.map(([t, c]) => `<stop offset="${(t - HEAT[0][0]) / (HEAT.at(-1)[0] - HEAT[0][0])}" stop-color="${c}"/>`).join('');
   s += `<linearGradient id="${hue}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${yOf(unit(HEAT[0][0]))}" y2="${yOf(unit(HEAT.at(-1)[0]))}">${stops}</linearGradient>`; // pinned to the scale, so a color always means the same temperature
@@ -554,17 +560,20 @@ function landscape(box, hs, label, readEl) {
   const nowI = hs.findIndex(h => h.ms <= nowMs() && nowMs() < h.ms + HOUR), [dot, rod, ball, plate, num] = ['.dot', '.rod', '.dot circle', '.tag rect', '.tag text'].map(q => land.querySelector(q)), still = readEl.textContent;
   const when = i => i === nowI ? 'Now' : `${dayTag(hs[i].ms) ? weekday(hs[i].ms) + ' ' : ''}${clock(hs[i].ms)}`;
   const words = h => `${deg(h.temp)}, feels like ${deg(h.feels)}. ` + (h.amt >= .005 ? `${CODE[h.code] || 'Rain'}, ${h.snow >= .05 && h.rain >= .01 ? `${depth(h.rain)} of rain and ${snowDepth(h.snow)} of snow` : h.snow >= .05 ? snowDepth(h.snow) : depth(h.amt)}, ${Math.round(h.chance)}% chance.` : `${CODE[h.code] || ''}${h.chance >= 10 ? `, ${Math.round(h.chance)}% chance of rain` : ''}.`) + ` Wind ${compass(h.dir)} ${speed(h.wind)}, gusts ${Math.round(app.metric ? h.gust * 1.609 : h.gust)}.`;
-  const say = i => readEl.replaceChildren(make('b', { textContent: when(i) }), ' ' + words(hs[i]));
-  let at = 0, moved = false, from = null;
+  let at = 0, moved = false, from = null, hang = 0;
+  const say = i => { // two lines fit where the sentence and the gap under it were. A longer one hangs over the top of the chart, so the chart never moves under a finger
+    readEl.style.height ||= readEl.offsetHeight + 'px'; const text = make('span', {}, make('b', { textContent: when(i) }), ' ' + words(hs[i])); readEl.replaceChildren(text);
+    hang = Math.max(0, text.getBoundingClientRect().bottom - land.getBoundingClientRect().top);
+  };
   const put = i => {
     at = i; const x = mid(i), text = deg(hs[i].temp), tw = text.length * 9 + 11;
     num.textContent = text; rod.setAttribute('d', `M0 0V${footAt(x)}`); ball.setAttribute('fill', heat(hs[i].temp)); plate.setAttribute('width', tw); plate.setAttribute('x', -tw / 2);
-    for (const [name, v] of [['--x', x], ['--y', yOf(temps[i])], ['--dx', clamp(x, tw / 2 + 1, W - tw / 2 - 5) - x], ['--lift', Math.max(-58, 13 - yOf(temps[i]))]]) land.style.setProperty(name, v.toFixed(1) + 'px');
+    for (const [name, v] of [['--x', x], ['--y', yOf(temps[i])], ['--dx', clamp(x, tw / 2 + 1, W - tw / 2 - 5) - x], ['--lift', Math.max(-58, hang + 13 - yOf(temps[i]))]]) land.style.setProperty(name, v.toFixed(1) + 'px');
     land.setAttribute('aria-valuenow', i); land.setAttribute('aria-valuetext', `${when(i)}: ${words(hs[i])}`);
   };
   const show = on => { for (const el of [dot, rod]) el.toggleAttribute('hidden', !on); }, rest = () => { put(Math.max(nowI, 0)); show(nowI >= 0); }; // other days have no current hour
-  const pick = i => { put(clamp(i, 0, n - 1)); say(at); show(true); moved = true; settle = home; };
-  const home = () => { if (settle === home) settle = null; if (!moved || !land.isConnected) return; moved = false; land.classList.remove('held'); rest(); readEl.textContent = still; };
+  const pick = i => { say(i = clamp(i, 0, n - 1)); put(i); show(true); moved = true; settle = home; };
+  const home = () => { if (settle === home) settle = null; if (!moved || !land.isConnected) return; moved = false; land.classList.remove('held'); hang = 0; rest(); readEl.textContent = still; readEl.style.height = ''; };
   home.land = land;
   const point = e => { const r = land.getBoundingClientRect(); pick(Math.floor((e.clientX - r.left) / r.width * n)); };
   for (const [name, v] of Object.entries({ role: 'slider', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': n - 1 })) land.setAttribute(name, v);
@@ -583,17 +592,18 @@ function landscape(box, hs, label, readEl) {
   land.onblur = home;
   land.onkeydown = e => { if (e.key === 'Escape') return home(); const d = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -1, ArrowUp: 1, PageUp: 6, PageDown: -6, Home: -99, End: 99 }[e.key]; if (d) { e.preventDefault(); pick(nowI < 0 && !moved ? 0 : at + d); } };
   rest(); box.replaceChildren(land);
-  readEl.style.minHeight = ''; let room = 0; // keep room for the longest reading, so the chart holds still under a finger
-  for (const i of hs.map((h, i) => i).sort((p, q) => words(hs[q]).length - words(hs[p]).length).slice(0, 4)) { say(i); room = Math.max(room, readEl.offsetHeight); }
-  readEl.textContent = still; readEl.style.minHeight = room + 'px';
 }
-function scene(h) { // the header is the sky right now
-  const el = $('scene'), W = el.clientWidth || 390, H = el.clientHeight || 300, k = cover(h.code), night = phase(nowMs()) === 0, rnd = seeded(31); let s = '';
+let sky = null; // the hour the header shows
+function scene(h = sky) { // the header is the sky right now
+  if (!(sky = h)) return $('scene').replaceChildren();
+  const el = $('scene'), W = $('now').clientWidth || 390, H = $('now').clientHeight || 300, k = cover(h.code), night = phase(nowMs()) === 0, rnd = seeded(31); let s = '';
   if (['clear', 'part'].includes(k)) s += night ? `<circle cx="${W - 34}" cy="128" r="22" fill="#f3efdc"/>` : `<circle cx="${W - 6}" cy="130" r="52" fill="#ffd65c"/>`;
   if (['part', 'over', 'fog'].includes(k)) for (const [x, y, z] of [[W - 150, 60, 1.7], [W - 70, 150, 1.25], [-30, H - 92, 1.5]]) s += `<path transform="translate(${x} ${y}) scale(${z})" fill="#fff" fill-opacity="${night ? .07 : .3}" d="M16 48a16 16 0 0 1 1-32 24 24 0 0 1 45-5 18 18 0 0 1 22 18 10 10 0 0 1 0 19z"/>`;
-  s += marks({ ...h, amt: h.amt * 2 }, -20, W + 40, -10, H, rnd, { size: 20, most: 120, alpha: night ? .2 : .26 });
+  const home = $('now').getBoundingClientRect(), ink = document.createRange(), taken = [...$('now').querySelectorAll('#place, #stamp, #refresh, #alerts, #t, #cond, #rate, #feels, #hilo, #say, #note')].flatMap(e => { ink.selectNodeContents(e); return [...ink.getClientRects()]; }).map(r => ({ left: r.left - home.left, right: r.right - home.left, top: r.top - home.top, bottom: r.bottom - home.top }));
+  s += marks({ ...h, amt: h.amt * 2 }, -20, W + 40, -10, H, rnd, { size: 20, most: 120, alpha: night ? .2 : .26, taken });
   el.setAttribute('viewBox', `0 0 ${W} ${H}`); el.innerHTML = s;
 }
+new ResizeObserver(() => scene()).observe($('now')); // the header grows when an alert or a longer sentence arrives
 
 /* ---------- putting it on the page ---------- */
 function render() {
