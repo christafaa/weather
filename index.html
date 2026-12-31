@@ -39,6 +39,7 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 </head>
 <body>
 <main id="main">
+<div id="pull" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/></svg></div>
 
 <style>
 #now{position:relative;overflow:hidden;background:var(--sky);color:var(--on);padding:max(8px,env(safe-area-inset-top)) var(--r) 20px var(--l)}
@@ -51,6 +52,10 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 #stamp{font-size:14px;text-align:right;white-space:nowrap}
 #refresh{width:44px;margin-right:-12px;display:grid;place-items:center}
 .busy #refresh svg{animation:turn 1s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
+/* pulling the page down shows more sky above it, with the refresh arrow in it */
+#main{position:relative}#main::before{content:"";position:absolute;inset:auto 0 calc(100% - 2px);height:160px;background:var(--sky);grid-column:1/-1}#main:has(#radar.full){transform:none!important}
+#pull{position:absolute;grid-column:1/-1;left:50%;top:calc(env(safe-area-inset-top) - 8px);margin-left:-12px;z-index:3;color:var(--on);opacity:0;pointer-events:none}#pull svg{width:24px;height:24px}
+#pull.on svg{animation:turn 1s linear infinite}
 #alerts{display:flex;align-items:center;gap:12px;width:calc(100% + var(--l) + var(--r));margin:4px calc(-1*var(--r)) 0 calc(-1*var(--l));padding:10px var(--r) 9px var(--l);background:var(--red);color:#fff;text-align:left;line-height:1.35;font-size:16px}
 #alerts span{flex:1}#alerts i{display:block;font-style:normal}
 .temp{display:flex;align-items:flex-end;gap:16px;margin-top:14px}
@@ -1071,7 +1076,7 @@ const radar = (() => {
   slider.onchange = () => { if (frames[i]) slider.value = frames[i].t; };
   slider.onkeydown = e => { const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (d && frames.length) { e.preventDefault(); if (playing) stop(); show(i + d); arm(i + 2 * d); } };
   $('open').onclick = () => { if (performance.now() - folded > 700) full(true); }; // not on the tap that closed the credits
-  $('open').addEventListener('touchstart', e => { if (e.touches.length > 1) full(true); }, { passive: true }); $('shut').onclick = () => full(false);
+  $('open').addEventListener('touchstart', e => { if (e.targetTouches.length > 1) full(true); }, { passive: true }); $('shut').onclick = () => full(false);
   $('home').onclick = () => map?.easeTo({ center: center(), zoom: RADAR_ZOOM });
   addEventListener('keydown', e => { if (e.key === 'Escape' && box.classList.contains('full')) full(false); });
   // In full screen, swiping up on the toolbar carries on down the page: the radar slides away under the finger and the 10 days follow right below it
@@ -1131,7 +1136,38 @@ async function renew() {
 }
 
 /* ---------- go ---------- */
-$('refresh').onclick = () => { renew(); if (app.place?.here) locate(); load(); };
+const refresh = () => { renew(); if (app.place?.here) locate(); return load(); };
+$('refresh').onclick = refresh;
+(() => { // At the top of the page, pulling the screen down does what the refresh button does
+  const page = $('main'), arrow = $('pull'), icon = arrow.firstElementChild, FAR = 64, HOLD = 48; // how far the page has to come down, and where it waits for the forecast
+  let pull = null, busy = false; // x, y: where the touch began. on: it's a pull, not a tap or a scroll. d: how far the page has come down
+  const slide = (d, ms = 0) => {
+    for (const e of [page, arrow]) e.style.transition = ms ? `transform ${ms}ms cubic-bezier(.2,.8,.3,1), opacity ${ms}ms` : '';
+    page.style.transform = d ? `translateY(${d.toFixed(1)}px)` : ''; arrow.style.transform = `translateY(${(-d / 2).toFixed(1)}px)`; arrow.style.opacity = busy || d >= FAR ? 1 : d / FAR * .6;
+    if (!busy && !ms) icon.style.transform = `rotate(${d / FAR * 360}deg) scale(${d >= FAR ? 1.2 : .8 + d / FAR * .2})`; // a full turn, and a little larger, once letting go will refresh
+  };
+  const move = e => {
+    if (!pull) return; const { clientX: x, clientY: y } = e.touches[0], dx = x - pull.x, dy = y - pull.y;
+    if (!pull.on) {
+      if (Math.hypot(dx, dy) < 8) return; if (dy < Math.abs(dx) * 1.5 || scrollY >= 1 || document.querySelector('.land.held')) { pull = null; return; }
+      pull.on = true; pull.y = y; // from here, so the page doesn't jump
+    }
+    if (e.cancelable) e.preventDefault(); slide(pull.d = 130 * (1 - Math.exp(-Math.max(0, y - pull.y) / 190))); // it gets heavier the further it goes
+  };
+  const done = async e => {
+    const p = pull; pull = null; if (!p?.on) return; if (e.cancelable && e.target !== $('time')) e.preventDefault(); // a pull isn't a tap
+    if (e.type !== 'touchend' || p.d < FAR) return slide(0, 250);
+    busy = true; icon.style.transform = ''; icon.style.animationDelay = -(p.d / FAR % 1) + 's'; arrow.classList.add('on'); slide(HOLD, 200);
+    await Promise.all([Promise.race([refresh().catch(() => {}), wait(8000)]), wait(600)]); // at least long enough to see it happen
+    busy = false; slide(0, 300); setTimeout(() => busy || arrow.classList.remove('on'), 300);
+  };
+  addEventListener('touchstart', e => {
+    if (pull?.on) slide(0, 250); // a second finger: never mind
+    const t = e.touches[0]; pull = !busy && e.touches.length === 1 && scrollY < 1 && !$('refresh').hidden && !$('radar').classList.contains('full') && !document.querySelector('dialog[open]') && !e.target.closest('#gl') ? { x: t.clientX, y: t.clientY, d: 0 } : null;
+  }, { passive: true });
+  let top = false; const watch = () => { if (scrollY < 1 !== top) (top = !top) ? addEventListener('touchmove', move, { passive: false }) : removeEventListener('touchmove', move); }; // only at the top, so scrolling anywhere else never waits for it
+  addEventListener('scroll', watch, { passive: true }); watch(); addEventListener('touchend', done, { passive: false }); addEventListener('touchcancel', done);
+})();
 $('choose').onclick = openPlaces;
 $('units').onclick = e => { const m = e.target.dataset.m; if (m === undefined) return; app.metric = m === '1'; store.set('metric', app.metric); if (app.fc) render(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) return store.set('seen', Date.now()); renew(); arrive(); });
