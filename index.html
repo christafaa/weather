@@ -143,13 +143,14 @@ h2{font-size:21px;line-height:1.2;padding:0 var(--r) 0 var(--l)}
 .plot{padding-left:calc(var(--l) + 30px)}
 .land::before{content:"";position:absolute;inset:0 100% 0 calc(-30px - var(--l))} /* the scale can start a drag too */
 .land>svg{width:100%;height:auto;overflow:visible}
-.axis,.suntime{font-size:13px;fill:var(--soft);text-anchor:end}.suntime{text-anchor:middle}
-.horizon path{stroke-linecap:round;stroke-linejoin:round;fill:none}.horizon .edge{stroke:#fff;stroke-width:5.4}.horizon .sun{stroke:#e08600;stroke-width:2.2}.horizon .disc{fill:#e08600}
+.axis{font-size:13px;fill:var(--soft);text-anchor:end}
+.tab{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:4px;height:21px;padding:1px 8px 0 6px;border-radius:11px;background:var(--ground);box-shadow:0 0 0 1px var(--line);font-size:13px;line-height:1;white-space:nowrap;pointer-events:none}
+.tab svg{flex:none;width:17px;height:14.5px;margin-top:-2px;fill:none;stroke:#e08600;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.tab .disc{fill:#e08600;stroke:none}
 .rod,.dot,.tag{pointer-events:none;transition:transform .1s}
 .rod{transform:translateX(var(--x))}
 .dot{transform:translate(var(--x),var(--y))}
 .tag{transform:translate(var(--dx),-25px)}.held .tag{transform:translate(var(--dx),var(--lift))} /* higher while touched, to clear the finger */
-.hrs{position:relative;display:grid;line-height:1.25;padding-top:4px;text-align:center}.hrs .wx{margin:0 auto 2px}
+.hrs{position:relative;display:grid;line-height:1.25;padding-top:13px;text-align:center}.hrs .wx{margin:0 auto 2px}
 .hrs small{display:block;font-size:13px;color:var(--soft);white-space:nowrap}.hrs b{display:block;font-size:18px}.hrs em{display:block;font-style:normal;font-size:14px;color:var(--rain)}.hrs i{font-style:normal;font-size:14px;font-weight:700;color:var(--rain)}
 </style>
 
@@ -486,9 +487,8 @@ function heat(f) { // the color of one temperature
   return `rgb(${rgb(a).map((v, i) => Math.round(v + (to[i] - v) * (f - t0) / (t1 - t0)))})`;
 }
 let charts = 0;
-function horizon(x, y, rising) { // half a sun on the horizon, with an arrow for which way it's going
-  const lines = 'M-11.5 0H11.5M-9.6-3.6l-2.2-.8M9.6-3.6l2.2-.8M-7-7.6l-1.6-1.7M7-7.6l1.6-1.7' + (rising ? 'M0-9.4V-17M-3.4-13.8L0-17.2l3.4 3.4' : 'M0-17.4V-10M-3.4-13.2L0-9.8l3.4-3.4'), disc = 'M-5.8 0a5.8 5.8 0 0 1 11.6 0z';
-  return `<g class="horizon" transform="translate(${x.toFixed(1)} ${y})"><path class="edge" d="${lines}${disc}"/><path class="sun" d="${lines}"/><path class="disc" d="${disc}"/></g>`;
+function sunTab({ tx, up, text }, y) { // when the sun rises or sets, on a small tab across the bottom edge of the graph: half a sun on the horizon, with an arrow for which way it's going
+  return `<div class="tab" style="left:${tx.toFixed(1)}px;top:${y}px" aria-hidden="true"><svg viewBox="-10 -15.5 20 17"><path d="M-9 0H9${up ? 'M0-7.6V-14M-2.9-11.2L0-14.2l2.9 3' : 'M0-14.4V-8M-2.9-10.8L0-7.8l2.9-3'}"/><path class="disc" d="M-5 0a5 5 0 0 1 10 0z"/></svg>${text}</div>`;
 }
 const seeded = n => () => (n = (n * 16807) % 2147483647) / 2147483647;
 function marks(h, x, w, y0, y1, rnd, { size = 12, most = 9, alpha = .62, taken = [] } = {}) { // rain slants with the wind, as seen facing north
@@ -520,7 +520,7 @@ addEventListener('pointerdown', e => { if (settle && !settle.land.contains(e.tar
 function landscape(box, hs, label, readEl) {
   box.classList.add('plot');
   const W = Math.round(box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft)) || 344, n = hs.length, w = W / n;
-  const temps = hs.map(h => unit(h.temp)), [a, b, gap, top] = scale(), H = top + TALL + 46, yOf = v => top + (b - v) / (b - a) * TALL, mid = i => (i + .5) * w;
+  const temps = hs.map(h => unit(h.temp)), [a, b, gap, top] = scale(), H = top + TALL + 20, yOf = v => top + (b - v) / (b - a) * TALL, mid = i => (i + .5) * w;
   const pts = [[0, yOf(temps[0])], ...temps.map((t, i) => [mid(i), yOf(t)]), [W, yOf(temps[n - 1])]];
   let line = `M0 ${pts[0][1].toFixed(1)}`;
   const tilt = i => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; return (b[1] - a[1]) / (b[0] - a[0] || 1); };
@@ -532,24 +532,23 @@ function landscape(box, hs, label, readEl) {
     const from = x0 - fade, long = x1 - x0 + 2 * fade, full = Math.min(1, long / 4 / fade); // a very short day never gets fully light
     const dawn = [0, 1, 2, 3, 4, 5, 6].map(i => full * i / 6).map(u => [u * 2 * fade / long, u * u * (3 - 2 * u)]), dusk = dawn.map(([x, o]) => [1 - x, o]).reverse();
     s += `<linearGradient id="sky${id}-${dateOf(d.ms)}" gradientUnits="userSpaceOnUse" x1="${from.toFixed(1)}" x2="${(from + long).toFixed(1)}" y1="0" y2="0">${[...dawn, ...dusk].map(([x, o]) => `<stop offset="${x.toFixed(4)}" style="stop-color:var(--day)" stop-opacity="${o.toFixed(3)}"/>`).join('')}</linearGradient><rect x="${from.toFixed(1)}" width="${long.toFixed(1)}" height="${H}" fill="url(#sky${id}-${dateOf(d.ms)})"/>`;
-    for (const [x, ms, up] of [[x0, d.rise, true], [x1, d.set, false]]) if (x > 0 && x < W) { const text = clock(ms), half = text.length * 3.4; suns.push({ x: clamp(x, 15, W - 15), up, text, half, tx: clamp(x, half + 4, W - half - 4) }); } // tx, half: where its time goes, and half its width
+    for (const [x, ms, up] of [[x0, d.rise, true], [x1, d.set, false]]) if (x > 0 && x < W) { const text = clock(ms), half = text.length * 3.4 + 18; suns.push({ up, text, half, tx: clamp(x, half + 1, W - half - 1) }); } // tx, half: the middle of its tab, and half the tab's width
   }
   let grid = '', axis = '';
   for (let v = a; v <= b; v += gap) { const y = Math.round(yOf(v)) + .5; grid += `M0 ${y}H${W}`; axis += `<text x="-8" y="${y + 4.5}">${degs(v)}</text>`; }
   s += `<path d="${grid}" fill="none" stroke="#8499a8" stroke-opacity=".5"/>`;
-  suns.forEach((b, i) => { // on a very short day or night, the two times make room for each other
-    const a = suns[i - 1], long = a && 2 * a.half + 8 + 2 * b.half; if (!a || b.tx - a.tx >= a.half + 8 + b.half) return;
-    const left = clamp((a.tx + b.tx - long) / 2, 4, W - 4 - long); a.tx = left + a.half; b.tx = left + long - b.half;
+  suns.forEach((b, i) => { // on a very short day or night, the two tabs make room for each other
+    const a = suns[i - 1], long = a && 2 * a.half + 5 + 2 * b.half; if (!a || b.tx - a.tx >= a.half + 5 + b.half) return;
+    const left = clamp((a.tx + b.tx - long) / 2, 1, W - 1 - long); a.tx = left + a.half; b.tx = left + long - b.half;
   });
-  s += suns.map(q => horizon(q.x, H - 21, q.up) + `<text class="suntime" x="${q.tx.toFixed(1)}" y="${H - 5}">${q.text}</text>`).join('');
-  const footAt = x => suns.some(q => Math.abs(q.x - x) < 17) ? H - 42 : suns.some(q => Math.abs(q.tx - x) < q.half + 4) ? H - 19 : H; // upright lines stop short of a sunrise or sunset, and of its time
+  const footAt = x => suns.some(q => Math.abs(q.tx - x) < q.half + 2) ? H - 13 : H; // upright lines stop short of a tab
   s += '<path class="rod" fill="none" stroke-width="2" style="stroke:var(--ink)"/>'; // the line through the dot, behind the wind flag
   const k = hs.reduce((a, h, i) => h.gust > hs[a].gust ? i : a, 0);
   if (hs[k].gust >= 35) { // a wind flag at the strongest gust, flying downwind
     const text = speed(hs[k].gust), fw = text.length * 8 + 20, x = mid(k); let dir = Math.sin(hs[k].dir * Math.PI / 180) > 0 ? -1 : 1;
     if (x + dir * fw < 4 || x + dir * fw > W - 4) dir = -dir;
-    const under = temps.filter((_, i) => (mid(i) - x) * dir > -w && (mid(i) - x) * dir < fw + w).map(yOf), over = Math.min(...under) - 29, below = H - 76 - Math.max(...under); // the line along the flag, and the room on each side of it
-    const X = d => (x + dir * d).toFixed(1), t = over >= 40 || below < 8 && over > below ? 5 : H - 76, tip = Math.min(t, yOf(temps[k])); // above the line if the dot's number still fits between them
+    const under = temps.filter((_, i) => (mid(i) - x) * dir > -w && (mid(i) - x) * dir < fw + w).map(yOf), over = Math.min(...under) - 29, below = H - 50 - Math.max(...under); // the line along the flag, and the room on each side of it
+    const X = d => (x + dir * d).toFixed(1), t = over >= 40 || below < 8 && over > below ? 5 : H - 50, tip = Math.min(t, yOf(temps[k])); // above the line if the dot's number still fits between them
     s += `<path d="M${X(0)} ${footAt(x)}V${(tip - 3).toFixed(1)}" stroke="#fff" stroke-width="4.6"/><path d="M${X(0)} ${footAt(x)}V${(tip - 2).toFixed(1)}" stroke="#17242a" stroke-width="2.2"/><path d="M${X(0)} ${t}H${X(fw)}L${X(fw - 7)} ${t + 12}L${X(fw)} ${t + 24}H${X(0)}Z" fill="#17242a" stroke="#fff" stroke-width="1.5"/><text x="${X(fw / 2 - 2)}" y="${t + 17}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${text}</text>`;
   }
   const hue = 'heat' + id, stops = HEAT.map(([t, c]) => `<stop offset="${(t - HEAT[0][0]) / (HEAT.at(-1)[0] - HEAT[0][0])}" stop-color="${c}"/>`).join('');
@@ -559,7 +558,7 @@ function landscape(box, hs, label, readEl) {
   const short = ({ rain, snow }) => snow >= .05 && snow / 7 >= rain ? (app.metric ? tidy(snow * 2.54) + ' cm' : tidy(snow) + '"') : rain < .005 ? '' : app.metric ? (rain * 25.4 < 1 ? (rain * 25.4).toFixed(1) : Math.round(rain * 25.4)) + ' mm' : (rain < 1 ? rain.toFixed(2) : rain.toFixed(1)) + '"';
   for (let i = 0; i < n && mid(i) < W - 14; i += step) { const g = hs.slice(i, i + step), c = Math.max(...g.map(h => h.chance)); cells.push(`<div>${icon(pictureOf(g), !sunUp(hs[i].ms))}<small>${clock(hs[i].ms)}</small><b>${deg(hs[i].temp)}</b><em>${c >= 10 ? Math.round(c) + '%' : ''}</em>${soaked ? `<i>${short(sumOf(g))}</i>` : ''}</div>`); }
   const land = make('div', { className: 'land', tabIndex: 0 });
-  land.innerHTML = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><svg width="${W}" height="${H}">${s}</svg><g class="axis">${axis}</g><g class="dot"><circle r="7" stroke="#fff" stroke-width="3"/><g class="tag"><rect y="-12" height="24" rx="4" fill="#fff" stroke="#17242a" stroke-opacity=".6"/><text y="5.6" text-anchor="middle" fill="#17242a" font-size="16" font-weight="700"></text></g></g></svg><div class="hrs" style="grid-template-columns:repeat(${cells.length},${(step * w).toFixed(2)}px);left:${(-(step - 1) / 2 * w).toFixed(2)}px" aria-hidden="true">${cells.join('')}</div>`;
+  land.innerHTML = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><svg width="${W}" height="${H}">${s}</svg><g class="axis">${axis}</g><g class="dot"><circle r="7" stroke="#fff" stroke-width="3"/><g class="tag"><rect y="-12" height="24" rx="4" fill="#fff" stroke="#17242a" stroke-opacity=".6"/><text y="5.6" text-anchor="middle" fill="#17242a" font-size="16" font-weight="700"></text></g></g></svg>${suns.map(q => sunTab(q, H)).join('')}<div class="hrs" style="grid-template-columns:repeat(${cells.length},${(step * w).toFixed(2)}px);left:${(-(step - 1) / 2 * w).toFixed(2)}px" aria-hidden="true">${cells.join('')}</div>`;
 
   /* the dot and its line rest on the current hour, and follow a finger, a mouse or the arrow keys */
   const nowI = hs.findIndex(h => h.ms <= nowMs() && nowMs() < h.ms + HOUR), [dot, rod, ball, plate, num] = ['.dot', '.rod', '.dot circle', '.tag rect', '.tag text'].map(q => land.querySelector(q)), still = readEl.textContent;
