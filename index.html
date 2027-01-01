@@ -679,7 +679,7 @@ function render() {
 /* ---------- alerts ---------- */
 function notices() {
   const now = nowMs();
-  say([app.lost && "Couldn't find you just now. Showing your last location.", app.saved && `Preview saved ${weekday(now, 'long')} ${clock(now)}. The hosted app is live.`, app.alerts === null && "Couldn't check for weather alerts. See weather.gov."].filter(Boolean).join(' '));
+  say([app.lost && "Couldn't find your location just now. Showing your last location.", app.saved && `Preview saved ${weekday(now, 'long')} ${clock(now)}. The hosted app is live.`, app.alerts === null && "Couldn't check for weather alerts. See weather.gov."].filter(Boolean).join(' '));
   renderAlerts(now);
 }
 const alertTime = a => { const o = offset(), now = nowMs(); return a.from + o <= now ? `until ${hourWord(a.to + o)}${dayTag(a.to + o - 1)}` : spanText(a.from + o, a.to + o); };
@@ -744,7 +744,7 @@ function locate(tell, age = 0) { // `tell` passes the news on to the places shee
   const miss = e => {
     if (!counts()) return; const off = e?.code === 1, p = app.place;
     if (off) { store.set('follow', false); if (p?.here) { p.here = false; store.set('place', p); if (app.fc) showPlace(); } }
-    if (tell) tell(off ? "Blocked. Allow location for this page in your browser's settings, or search for your city." : "Couldn't find you. Try again, or search for your city.");
+    if (tell) tell(off ? "Blocked. Allow location for this page in your browser's settings, or search for your city." : "Couldn't find your location. Try again, or search for your city.");
     else if (!p) { welcome('Choose a city to see its weather.'); if (!$('placeBox').open) { openPlaces(); $('q').focus(); } }
     else if (p.here) { app.lost = true; notices(); }
   };
@@ -902,7 +902,10 @@ const radar = (() => {
   }
   async function readBlock(F, L, x, y, url) {
     const n = F.side, P = LINE[F.turf], side = P && sideOf(P, [...F.from(L, [x, y]), ...F.from(L, [x + 1, y + 1])]); if (side === (F.keep > 0 ? 'out' : 'in')) return nothing(n); // all of it belongs to the other radar
-    const im = await createImageBitmap(new Blob([await ask(F.spare ? [url, F.spare(url)] : [url], halt, 4)])), g = new OffscreenCanvas(n, n).getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
+    const g = new OffscreenCanvas(n, n).getContext('2d', { willReadFrequently: true }), stopper = halt, picture = async (from, tries) => createImageBitmap(new Blob([await ask(F.spare ? [from, F.spare(from)] : [from], stopper, tries)]));
+    try { g.drawImage(await picture(url, F.spare ? 2 : 4), 0, 0); } catch (e) { // now and then Iowa State can't draw one picture, but can draw the wider one that holds it. A quarter of that is the same moment, a little coarser
+      if (!F.spare || !L) throw e; const wide = await picture(F.url(L - 1, x >> 1, y >> 1), 2); g.imageSmoothingEnabled = false; g.drawImage(wide, (x & 1) * n / 2, (y & 1) * n / 2, n / 2, n / 2, 0, 0, n, n);
+    }
     const px = new Uint32Array(g.getImageData(0, 0, n, n).data.buffer), out = new Uint8Array(n * n); let c = 0, v = NONE, wet = false;
     for (let i = 0; i < px.length; i++) { if (px[i] !== c) { v = F.read(c = px[i]); wet ||= v > NONE; } out[i] = v; } return wet ? out : nothing(n);
   }
@@ -910,18 +913,26 @@ const radar = (() => {
   function cover(p) { // gather the blocks that fill the map as it is now
     const F = p.feed, L = F.level(map.getZoom()), b = map.getBounds(), [lo, hi] = F.area, west = merc([b.getWest(), 0])[0], east = merc([b.getEast(), 0])[0], every = east - west > .5, turn = every ? 0 : Math.round((west + east - lo[0] - hi[0]) / 2), rim = 3 / F.side;
     const a = F.to(L, [west - turn, merc([0, b.getNorth()])[1]]), z = F.to(L, [east - turn, merc([0, b.getSouth()])[1]]), first = F.to(L, lo).map(v => Math.floor(v + 1e-6)), last = F.to(L, hi).map(v => Math.ceil(v - 1e-6) - 1), endless = i => !i && F.round;
-    const from = first.map((v, i) => every ? v : Math.max(endless(i) ? -Infinity : v, Math.floor(a[i] - rim))), to = last.map((v, i) => every ? v : Math.min(endless(i) ? Infinity : v, Math.floor(z[i] + rim))), key = [L, turn, every, ...from, ...to].join(); if (p.sheet?.key === key) return;
-    const [nx, ny] = to.map((v, i) => Math.max(0, v - from[i] + 1)), sheet = { key, L, turn, every, x: from[0], y: from[1], nx, ny, left: 0, fresh: [] }, belt = 2 ** L;
+    const from = first.map((v, i) => every ? v : Math.max(endless(i) ? -Infinity : v, Math.floor(a[i] - rim))), to = last.map((v, i) => every ? v : Math.min(endless(i) ? Infinity : v, Math.floor(z[i] + rim))), key = [L, turn, every, ...from, ...to].join(); if (p.sheet?.key === key) return mend(p);
+    const [nx, ny] = to.map((v, i) => Math.max(0, v - from[i] + 1)), sheet = { key, L, turn, every, x: from[0], y: from[1], nx, ny, left: 0, fresh: [], holes: new Set(), gap: 3000, again: 0 }, belt = 2 ** L, lack = [];
     if (p.sheet && !p.sheet.left && p.sheet.L !== L) { if (p.before) spent.push(p.before.tex); p.before = p.sheet; } else if (p.sheet) spent.push(p.sheet.tex); // keep the old picture up until a new level of detail is complete
     p.sheet = sheet;
     for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
-      const X = from[0] + x, got = block(F, L, F.round ? (X % belt + belt) % belt : X, from[1] + y), put = data => { if (data !== nothing(F.side)) sheet.fresh.push([x, y, data]); }; if (got.length) { put(got); continue; }
-      sheet.left++; got.then(put, () => { sheet.key = ''; sheet.lost = true; }).then(() => { // a block that failed is asked for again next time
-        const showing = () => p.sheet === sheet && parts(frames[shown]).includes(p); map.triggerRepaint(); if (--sheet.left) return; if (shown === i && showing()) label();
-        if (sheet.lost) setTimeout(() => showing() && cover(p), 6000);
-      });
+      const X = from[0] + x, spot = [x, y, F.round ? (X % belt + belt) % belt : X, from[1] + y], got = block(F, L, spot[2], spot[3]); if (!got.length) lack.push(spot); else if (got !== nothing(F.side)) sheet.fresh.push([x, y, got]);
     }
+    sheet.left = lack.length; gather(p, sheet, lack);
     map.triggerRepaint();
+  }
+  function gather(p, sheet, spots) { // put these blocks in as they arrive, and remember the ones that don't
+    const F = p.feed, showing = () => p.sheet === sheet && parts(frames[shown]).includes(p); let left = spots.length;
+    for (const spot of spots) Promise.resolve(block(F, sheet.L, spot[2], spot[3])).then(data => { sheet.holes.delete(spot); if (data !== nothing(F.side)) sheet.fresh.push([spot[0], spot[1], data]); }, () => sheet.holes.add(spot)).then(() => {
+      map.triggerRepaint(); if (sheet.left) sheet.left--; if (--left) return;
+      sheet.gap = Math.min(sheet.gap * 2, 5 * MIN); sheet.again = Date.now() + sheet.gap; if (shown === i && showing()) label();
+      if (sheet.holes.size) setTimeout(() => showing() && mend(p), sheet.gap + 50);
+    });
+  }
+  function mend(p) { // what did load stays, so a loop never waits twice. The rest is asked for again in the background, less and less often
+    const sheet = p.sheet; if (sheet.holes.size && !sheet.left && Date.now() > sheet.again) { sheet.again = Infinity; gather(p, sheet, [...sheet.holes]); }
   }
   const spent = []; // pictures the graphics chip can forget
   function drop(f) { for (const p of parts(f)) { for (const s of [p.sheet, p.before]) if (s?.tex) spent.push(s.tex); p.sheet = p.before = null; } }
@@ -997,7 +1008,7 @@ const radar = (() => {
   function rest() { for (const n of [...armed]) if (n !== shown && n !== i) { both(n, key => map.setLayoutProperty(key, 'visibility', 'none')); drop(frames[n]); armed.delete(n); } } // idle frames shouldn't reload while you pan
   function reveal(n) { if (shown === n) return; if (shown >= 0) glow(shown, 0); glow(n, RADAR_OPACITY); shown = n; map.triggerRepaint(); }
   function label(loading) {
-    const f = frames[i]; if (!f) return; const lost = parts(f).some(p => p.sheet?.lost), t = f.t + offset(), gap = Math.max(1, Math.round((f.t - (app.saved ? app.saved.now : Date.now())) / MIN) * (f.ahead ? 1 : -1)), h = Math.floor(gap / 60), m = gap % 60;
+    const f = frames[i]; if (!f) return; const lost = parts(f).some(p => p.sheet?.holes.size), t = f.t + offset(), gap = Math.max(1, Math.round((f.t - (app.saved ? app.saved.now : Date.now())) / MIN) * (f.ahead ? 1 : -1)), h = Math.floor(gap / 60), m = gap % 60;
     $('rt').textContent = clock(Math.floor(t / MIN) * MIN); $('rt').parentElement.classList.toggle('fc', !!f.ahead);
     $('rs').textContent = loading ? 'Loading' : f.ahead && !lost ? `Forecast, ${h ? h + ' h ' : ''}${m ? m + ' min ' : ''}ahead` : blind ? 'No radar in this area' : lost ? `Some ${f.ahead ? 'forecast ' : ''}radar didn't load` : i === nowI ? 'Latest radar' : `Radar, ${gap} min ago`;
     slider.value = f.t; slider.setAttribute('aria-valuetext', $('rt').textContent + ', ' + $('rs').textContent);
