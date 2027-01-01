@@ -64,5 +64,3 @@ The app gets everything straight from these services. They're free, and none of 
 - **Radar, everywhere else:** [RainViewer](https://www.rainviewer.com/), for personal use. It has to be credited.
 - **Radar, hours ahead:** NOAA's HRRR model, served by Iowa State University's [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/). It's a prediction, so treat it as a guide.
 - **Map:** [OpenFreeMap](https://openfreemap.org/), with data from OpenMapTiles and OpenStreetMap, drawn with [MapLibre](https://maplibre.org/), which loads from jsDelivr.
-
-This is not an official weather service. In dangerous weather, follow the National Weather Service and your local officials.
