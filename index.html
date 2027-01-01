@@ -767,7 +767,7 @@ async function nameHere(p) { // outside the US it stays "My location"
 function openPlaces() {
   const d = $('placeBox'), out = make('div'), input = make('input', { id: 'q', type: 'search', placeholder: 'City or ZIP code', autocomplete: 'off', enterKeyHint: 'search' }), note = make('small'), tell = text => { note.textContent = text; }; let timer, run = 0;
   input.setAttribute('aria-label', 'City or ZIP code'); note.setAttribute('role', 'status');
-  const spot = make('button', { className: 'spot', onclick() { tell('Finding you'); locate(tell); } }, make('span', {}, 'Current location', note)); spot.insertAdjacentHTML('beforeend', ARROW); if (app.place?.here) spot.setAttribute('aria-current', 'true');
+  const spot = make('button', { className: 'spot', onclick() { tell('Finding your location'); locate(tell); } }, make('span', {}, 'Current location', note)); spot.insertAdjacentHTML('beforeend', ARROW); if (app.place?.here) spot.setAttribute('aria-current', 'true');
   tell(store.get('follow') === false ? 'Off. Tap to turn it on.' : store.get('here') ? placeName(store.get('here')) + (checked(store.get('here')) ? '' : '. Tap to check again.') : 'See the weather where you are');
   const star = p => { // stays in the list until the sheet is opened again, so a slip can be undone
     const b = make('button', { className: 'star', onclick() { store.set('favs', liked(p) ? without(favs(), p) : [...favs(), p]); b.setAttribute('aria-pressed', liked(p)); } }); b.innerHTML = STAR; b.setAttribute('aria-label', 'Favorite: ' + p.name); b.setAttribute('aria-pressed', liked(p)); return b;
